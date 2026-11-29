@@ -1130,8 +1130,9 @@ static __always_inline thread_t *__thread_create(void)
 int thread_set_hints(thread_t *th, const struct thread_hints *h)
 {
 	if (h->prio_class >= THREAD_PRIO_NR_USER ||
-	    h->deadline_us > (UINT64_MAX - start_tsc) / cycles_per_us ||
-	    h->service_us > UINT64_MAX / cycles_per_us)
+	    (h->deadline_us &&
+	     h->deadline_us > (UINT64_MAX - start_tsc) / cycles_per_us) ||
+	    (h->service_us && h->service_us > UINT64_MAX / cycles_per_us))
 		return -EINVAL;
 	if (unlikely(th->runtime))
 		return -EPERM;
