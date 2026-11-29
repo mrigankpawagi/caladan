@@ -179,8 +179,10 @@ unsafe impl Sync for UdpConnection {}
 /// Classifier for a UDP spawner: gets the spawner's argument and the
 /// datagram (payload and addresses) and fills in the scheduling hints of the
 /// thread that will handle it (see `udp_create_spawner_classified` in
-/// runtime/udp.h). Must be short and must not block; `thread::Hints::write_to`
-/// fills the output.
+/// runtime/udp.h); `thread::Hints::write_to` fills the output. It runs in a
+/// runtime packet-processing thread inside an RCU read-side section, possibly
+/// on several kthreads at once: it must be short, must not panic, and must
+/// not block, yield, sleep, or take a mutex.
 pub type UdpClassifier =
     extern "C" fn(*mut c_void, *const ffi::udp_spawn_data, *mut ffi::thread_hints);
 
@@ -195,7 +197,10 @@ impl UdpSpawner {
 
     /// Like `new`, but runs `classify(arg, datagram, hints)` on each datagram
     /// before its handler thread is queued, so the hints decide where it
-    /// lands in the runqueue. `arg` must stay valid while the spawner exists.
+    /// lands in the runqueue. `arg` is shared by concurrent calls and must stay
+    /// valid until an RCU grace period after the spawner is dropped (a
+    /// classifier call can still be running when drop returns); simplest is
+    /// to keep it for the life of the process.
     pub unsafe fn new_classified(
         local_addr: SocketAddrV4,
         f: extern "C" fn(*mut ffi::udp_spawn_data),

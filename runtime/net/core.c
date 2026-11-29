@@ -656,7 +656,7 @@ static int net_tx_local_loopback(struct mbuf *m_in, uint8_t proto)
 		case IPPROTO_UDP:
 		case IPPROTO_TCP:
 			/* spawn a thread to handle RX, caller may hold a lock */
-			ret = thread_spawn((void (*)(void *))net_rx_trans, m);
+			ret = thread_spawn_runtime((void (*)(void *))net_rx_trans, m);
 			if (unlikely(ret)) {
 				log_err_ratelimited("failed to spawn loopback thread");
 				mbuf_drop(m);

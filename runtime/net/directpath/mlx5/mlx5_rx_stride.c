@@ -275,7 +275,7 @@ static void mlx5_refill_strided_rxq_rmp(void)
 	if (unlikely(rmp.rmp_head == rmp.rmp_tail)) {
 		static uint64_t last_out_of_bufs;
 		if (rmp.rmp_head >= last_out_of_bufs) {
-			thread_spawn((thread_fn_t)tcp_free_rx_bufs, NULL);
+			thread_spawn_runtime((thread_fn_t)tcp_free_rx_bufs, NULL);
 			/* only try this once per full cycle of RQ buffers */
 			last_out_of_bufs = rmp.rmp_head + rmp.wq.cnt;
 		}

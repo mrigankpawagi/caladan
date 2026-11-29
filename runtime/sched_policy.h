@@ -153,6 +153,13 @@ static uint32_t choose_edf(const struct kthread *k, uint32_t n)
 	return SCHED_CHOOSE_MIN(k, n, (key >> SCHED_KEY_DL_SHIFT) & SCHED_KEY_DL_NONE);
 }
 
+/*
+ * One is selected with "runtime_sched_policy <name>" (default: prio; without
+ * that option the runqueue stays plain FIFO until an application gives a
+ * thread a class other than NORMAL). The stats snapshot reports the active
+ * policy as its index in this table ("sched_policy"), so entries must only
+ * ever be appended.
+ */
 static const struct {
 	const char		*name;
 	sched_choose_fn_t	choose;

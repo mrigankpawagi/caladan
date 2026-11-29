@@ -63,6 +63,7 @@ pub fn run_linux_udp_server(config: AppConfig) {
                 let mut buf = vec![0; KBUFSIZE];
                 loop {
                     let (len, remote_addr) = socket.recv_from(&mut buf[..]).unwrap();
+                    warn_payload_size(len);
                     let payload = match Payload::deserialize(&mut &buf[..len]) {
                         Ok(p) => p,
                         Err(_) => continue, // short or malformed datagram
@@ -80,9 +81,26 @@ pub fn run_linux_udp_server(config: AppConfig) {
     }
 }
 
+/// Warns once if a request is not PAYLOAD_SIZE bytes: the client and server
+/// were built from loadgen versions with different payload formats.
+fn warn_payload_size(len: usize) {
+    static WARNED: AtomicBool = AtomicBool::new(false);
+    if len != PAYLOAD_SIZE && !WARNED.swap(true, Ordering::Relaxed) {
+        eprintln!(
+            "warning: got a {}-byte request, expected {}: client and server loadgen \
+             versions differ? Such requests are dropped or misread.",
+            len, PAYLOAD_SIZE
+        );
+    }
+}
+
 /// Serves one TCP connection. With hints applied, each request's hints are
 /// set on the connection's thread, so they take effect from the next time the
-/// thread wakes up: on TCP the class is effectively per connection.
+/// thread wakes up, which is usually when the connection's next request
+/// arrives. The class a reply reports is therefore the one the thread held
+/// when it woke for that request: the class of the previous request's kind
+/// on the same connection (NORMAL for the first). On TCP the class is
+/// effectively per connection.
 fn socket_worker(socket: &mut Connection, worker: Arc<FakeWorker>, hints: ServerHints) {
     let mut v = vec![0; PAYLOAD_SIZE];
     let mut r = || {
@@ -94,6 +112,7 @@ fn socket_worker(socket: &mut Connection, worker: Arc<FakeWorker>, hints: Server
         // its next wakeup with this request's kind.
         let class = match &hints {
             ServerHints::Ignore => HINT_CLASS_IGNORED,
+            ServerHints::Apply(map) if map.is_empty() => thread::self_class(),
             ServerHints::Apply(map) => {
                 let class = thread::self_class();
                 let _ = thread::set_self_hints(&map.get(payload.kind()));
@@ -186,6 +205,7 @@ pub fn run_spawner_server(addr: SocketAddrV4, workerspec: &str, hints: ServerHin
         let (enqueue_tsc, rx_k, enqueue_k, run_k) = thread::self_sched_info();
         unsafe {
             let buf = slice::from_raw_parts((*d).buf as *mut u8, (*d).len as usize);
+            warn_payload_size(buf.len());
             // never panic on wire input (a panic here would abort the server)
             let mut payload = match Payload::deserialize(&mut &buf[..]) {
                 Ok(p) => p,

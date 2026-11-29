@@ -322,7 +322,9 @@ enum {
 	STAT_PICK_DEADLINE,		/* picks of a thread with a deadline */
 	STAT_DEADLINE_MISS_AT_PICK,	/* ... made after that deadline */
 	STAT_HINTED_STOLEN,		/* hinted threads taken by work stealing */
-	STAT_HINTED_OVERFLOW,		/* hinted threads sent to the overflow list */
+	STAT_HINTED_OVERFLOW,		/* hinted threads readied into the overflow
+					   list, unseen by the policy until they
+					   move into the ring */
 	STAT_PICK_CALLS,		/* calls to the policy (runqueue depth >= 2) */
 	STAT_PICK_CYCLES,		/* cycles spent in those calls */
 
@@ -770,6 +772,9 @@ extern const char *sched_policy_name(void);
 extern int sched_policy_index(void);
 extern bool sched_stats_enabled;
 extern bool sched_softirq_first;
+extern void thread_mark_runtime(thread_t *th);
+extern int thread_spawn_runtime(thread_fn_t fn, void *arg);
+extern bool sched_hints_seen;
 
 /**
  * thread_is_hinted - true if @th carries scheduling hints. Compiles to false

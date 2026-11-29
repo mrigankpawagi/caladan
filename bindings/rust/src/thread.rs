@@ -27,8 +27,9 @@ pub const PRIO_LOW: u8 = ffi::THREAD_PRIO_LOW as u8;
 pub struct Hints {
     /// Priority class: `PRIO_NORMAL`, `PRIO_HIGH`, or `PRIO_LOW`.
     pub class: u8,
-    /// Deadline in microseconds from the moment the hints are applied; 0 = none.
-    pub deadline_us: u64,
+    /// Deadline in microseconds from the moment the hints are applied (the
+    /// C struct's `deadline_us` is absolute; `to_ffi` converts); 0 = none.
+    pub relative_deadline_us: u64,
     /// Expected run time in microseconds; 0 = unknown.
     pub service_us: u64,
 }
@@ -39,8 +40,8 @@ impl Hints {
     pub fn to_ffi(&self) -> ffi::thread_hints {
         let mut h: ffi::thread_hints = unsafe { mem::zeroed() };
         h.prio_class = self.class;
-        h.deadline_us = if self.deadline_us > 0 {
-            microtime() + self.deadline_us
+        h.deadline_us = if self.relative_deadline_us > 0 {
+            microtime().saturating_add(self.relative_deadline_us)
         } else {
             0
         };

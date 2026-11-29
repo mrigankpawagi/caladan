@@ -843,8 +843,8 @@ static void udp_par_recv(struct trans_entry *e, struct mbuf *m)
 	 * Let the application classify the request before the handler thread
 	 * is queued, so its hints decide where it lands in the runqueue. The
 	 * thread has never been readied, which thread_set_hints() requires.
-	 * Invalid hints are rejected without changing the thread, so it runs
-	 * unhinted.
+	 * If the hints are invalid, the thread gets none (not whatever class
+	 * it might otherwise have inherited).
 	 */
 	/* for measurement: whose RX queue this request came from */
 	th->rx_kthread = thread_self()->rx_kthread;
@@ -854,7 +854,10 @@ static void udp_par_recv(struct trans_entry *e, struct mbuf *m)
 		struct thread_hints h = {0};
 
 		s->classify(s->classify_arg, d, &h);
-		thread_set_hints(th, &h);
+		if (unlikely(thread_set_hints(th, &h))) {
+			memset(&h, 0, sizeof(h));
+			thread_set_hints(th, &h);
+		}
 	}
 
 	thread_ready(th);
@@ -897,8 +900,10 @@ int udp_create_spawner(struct netaddr laddr, udpspawn_fn_t fn,
  * @laddr: the local address to bind to
  * @fn: the handler, run in a new thread for each datagram
  * @classify: called on each datagram to set the handler thread's scheduling
- *            hints before it is queued (may be NULL)
- * @classify_arg: passed to @classify
+ *            hints before it is queued (may be NULL); see runtime/udp.h for
+ *            the context it runs in
+ * @classify_arg: passed to @classify; must stay valid until an RCU grace
+ *                period after udp_destroy_spawner()
  * @s_out: a pointer to store the spawner (if successful)
  *
  * Returns 0 if successful, otherwise fail.
@@ -945,6 +950,9 @@ int udp_create_spawner_classified(struct netaddr laddr, udpspawn_fn_t fn,
 /**
  * udp_destroy_spawner - unregisters and frees a UDP spawner
  * @s: the spawner to free
+ *
+ * Datagrams already being processed may still call the classifier after this
+ * returns; call synchronize_rcu() before freeing its argument.
  */
 void udp_destroy_spawner(udpspawner_t *s)
 {

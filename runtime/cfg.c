@@ -228,7 +228,12 @@ static int parse_runtime_quantum_us(const char *name, const char *val)
 static int parse_runtime_sched_policy(const char *name, const char *val)
 {
 	if (sched_policy_select(val)) {
+#ifdef CONFIG_THREAD_HINTS
 		log_err("unknown runtime_sched_policy '%s'", val);
+#else
+		log_err("runtime_sched_policy '%s' needs CONFIG_THREAD_HINTS=y "
+			"(this build only has 'fifo')", val);
+#endif
 		return -EINVAL;
 	}
 
