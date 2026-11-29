@@ -20,3 +20,4 @@ test_udp_echo
 test_storage
 test_storage_iops
 netperf
+test_runtime_prio
