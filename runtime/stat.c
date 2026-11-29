@@ -145,6 +145,10 @@ static ssize_t stat_write_buf(char *buf, size_t len)
 	ret = append_stat(&pos, end, "sched_policy", sched_policy_index());
 	if (ret)
 		return ret;
+	/* 0 while the runqueue is still plain FIFO (no hint yet, no policy set) */
+	ret = append_stat(&pos, end, "sched_active", ACCESS_ONCE(sched_hints_seen));
+	if (ret)
+		return ret;
 	ret = append_stat(&pos, end, "sched_stats", sched_stats_enabled);
 	if (ret)
 		return ret;
@@ -212,7 +216,7 @@ static void stat_tcp_server(void *arg)
 	while (true) {
 		ret = tcp_accept(q, &c);
 		BUG_ON(ret);
-		ret = thread_spawn(stat_tcp_worker, c);
+		ret = thread_spawn_runtime(stat_tcp_worker, c);
 		WARN_ON(ret);
 	}
 }
@@ -263,9 +267,9 @@ int stat_init_late(void)
 {
 	int ret;
 
-	ret = thread_spawn(stat_tcp_server, NULL);
+	ret = thread_spawn_runtime(stat_tcp_server, NULL);
 	if (ret)
 		return ret;
 
-	return thread_spawn(stat_worker_udp, NULL);
+	return thread_spawn_runtime(stat_worker_udp, NULL);
 }

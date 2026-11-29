@@ -19,15 +19,23 @@ typedef struct thread thread_t;
 /*
  * Scheduling hints (optional, per thread)
  *
- * A thread may carry any subset of these. A zero-initialized struct means
- * "no hints", which schedules exactly like a thread that never set any.
+ * A thread may carry any subset of these. Setting a zero-initialized struct
+ * resets a thread to NORMAL with no deadline or service time. (A thread
+ * that never set hints is not always NORMAL: it inherits its creator's
+ * class; see below.)
  *
  * What the scheduler does with them (CONFIG_THREAD_HINTS=y):
- *  - Nothing changes until some thread sets a hint. Until then every
- *    runqueue is plain FIFO, as without hints.
- *  - After that, each kthread picks from its own runqueue by class: runtime
- *    helper threads, then HIGH (and the runtime's service threads), then
- *    NORMAL, then LOW; FIFO within a class.
+ *  - Nothing changes until some thread is given a class other than NORMAL
+ *    (or a policy is chosen with runtime_sched_policy). Until then every
+ *    runqueue is plain FIFO, as without hints; the stats report this as
+ *    sched_active 0. After that,
+ *    the runtime's own threads run ahead of NORMAL application threads (see
+ *    the next point); this includes loopback delivery, so a flood of
+ *    loopback packets creates work that runs ahead of NORMAL threads.
+ *  - Each kthread then picks from its own runqueue by class: runtime helper
+ *    threads, then HIGH (and the runtime's service threads), then NORMAL,
+ *    then LOW; FIFO within a class. Runtime threads cannot be given hints
+ *    (thread_set_hints() returns -EPERM).
  *  - It is not global and not preemptive. A running thread is never
  *    interrupted for a higher class; work stealing takes threads in queue
  *    order regardless of class; a thread waiting in another kthread's queue,

@@ -181,12 +181,13 @@ bool sched_stats_enabled;
 bool sched_softirq_first;
 
 /*
- * Set once any application thread sets a hint. Until then the scheduler pops
+ * Set once any application thread is given a class other than NORMAL (a
+ * deadline or service time alone does not count). Until then the scheduler pops
  * in plain FIFO order, exactly as without hints, so programs that never use
  * hints (including the runtime's own priorities) are unaffected. Selecting a
  * policy explicitly (runtime_sched_policy) sets it at startup.
  */
-bool sched_hints_seen;
+bool sched_hints_seen __aligned(CACHE_LINE_SIZE);
 
 #ifdef CONFIG_THREAD_HINTS
 #include "sched_policy.h"
@@ -250,10 +251,12 @@ static void sched_count_pick(struct kthread *k, uint32_t n, uint32_t best,
 {
 	uint64_t now = rdtsc();
 	uint8_t cls = sched_key_class[th->prio_class];
+	/* runtime service threads (HIGH) count with the helper threads */
+	uint8_t bucket = th->runtime ? THREAD_PRIO_SOFTIRQ : th->prio_class;
 	uint32_t i;
 
-	k->stats[STAT_PICK_NORMAL + th->prio_class]++;
-	k->stats[STAT_WAIT_CYCLES_NORMAL + th->prio_class] +=
+	k->stats[STAT_PICK_NORMAL + bucket]++;
+	k->stats[STAT_WAIT_CYCLES_NORMAL + bucket] +=
 		now - MIN(th->enqueue_tsc, now);
 	k->stats[STAT_PICK_SCANNED] += n;
 
@@ -1074,12 +1077,19 @@ static __always_inline thread_t *__thread_create(void)
  * that has been created but not yet readied. Hints take effect the next time
  * the thread is made runnable.
  *
- * Returns 0 if successful, otherwise -EINVAL if the class is invalid.
+ * Returns 0 if successful, otherwise -EINVAL if the class is invalid or a
+ * time is too large to convert to cycles, or
+ * -EPERM if @th is a runtime thread (application code running inside one,
+ * e.g. an RCU callback, must not change its class).
  */
 int thread_set_hints(thread_t *th, const struct thread_hints *h)
 {
-	if (h->prio_class >= THREAD_PRIO_NR_USER)
+	if (h->prio_class >= THREAD_PRIO_NR_USER ||
+	    h->deadline_us > (UINT64_MAX - start_tsc) / cycles_per_us ||
+	    h->service_us > UINT64_MAX / cycles_per_us)
 		return -EINVAL;
+	if (unlikely(th->runtime))
+		return -EPERM;
 
 	/* the thread must not be sitting in a runqueue right now */
 	assert(!th->thread_ready);
@@ -1095,7 +1105,13 @@ int thread_set_hints(thread_t *th, const struct thread_hints *h)
 	th->sched_key = sched_key_make(h->prio_class, h->deadline_us,
 				       h->service_us);
 #endif
-	if (th->hinted || th->service_tsc)
+	/*
+	 * Only a class changes the order (deadline and service do not). Store
+	 * once: every pop reads this flag, so repeated stores would bounce its
+	 * cache line between cores.
+	 */
+	if (th->prio_class != THREAD_PRIO_NORMAL &&
+	    unlikely(!ACCESS_ONCE(sched_hints_seen)))
 		ACCESS_ONCE(sched_hints_seen) = true;
 	return 0;
 }

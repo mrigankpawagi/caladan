@@ -247,6 +247,11 @@ In v1, `hinted` cost 7.1% of collapsed goodput, about twice a single rule. Below
   - **Why the IOKernel sometimes fails to reclaim cores** from a best-effort job here (one node, loopback, `noht`) is not diagnosed. It occurs under every policy.
   - **The pre-registered question was answered from the healthy runs:** no policy effect on cores granted or on the batch job's rate (within 2%).
 - **Hint-aware stealing** (v1) was tested only with `prio` and the stock packet order, not with `+rx`.
+- **Runtime changes merged after the measurements** (review fixes from #2 and #4). The data were taken at 2190e7d's runtime. Their expected effect on these runs is nil or tiny, but they have not been re-measured:
+  - **Plain-FIFO gate.** A runqueue stays FIFO until a thread gets a class or a policy is set. Every configuration here sets `runtime_sched_policy`, so the gate is open from startup. Each pop with two or more threads queued now reads one more flag.
+  - **Runtime service threads run as HIGH.** These are TCP, RCU, ARP and the stats responder. In these UDP-only runs they are rarely runnable. The stats responder answers once per load step.
+  - **Counters.** `pick_high` and `wait_cycles_high` no longer include those service threads. A new `sched_active` stat is reported. No v2 table uses either.
+  - **Loadgen.** `ClientDeadlineMet` compares exact latencies instead of whole microseconds. No v2 table uses it: the v2 metrics are latency-based. A segment's "flat reply path" term now uses the exact latency too.
 
 ## Reproducing
 

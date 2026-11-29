@@ -843,8 +843,9 @@ static void udp_par_recv(struct trans_entry *e, struct mbuf *m)
 	 * Let the application classify the request before the handler thread
 	 * is queued, so its hints decide where it lands in the runqueue. The
 	 * thread has never been readied, which thread_set_hints() requires.
-	 * If the hints are invalid, the thread gets none (not whatever class
-	 * it might otherwise have inherited).
+	 * If the hints are invalid, the thread gets none. (It was created by a
+	 * runtime thread, so it starts with none; the reset keeps that true
+	 * whatever the classifier wrote.)
 	 */
 	/* for measurement: whose RX queue this request came from */
 	th->rx_kthread = thread_self()->rx_kthread;
