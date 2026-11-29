@@ -143,6 +143,10 @@ static ssize_t stat_write_buf(char *buf, size_t len)
 	ret = append_stat(&pos, end, "sched_policy", sched_policy_index());
 	if (ret)
 		return ret;
+	/* 0 while the runqueue is still plain FIFO (no hint yet, no policy set) */
+	ret = append_stat(&pos, end, "sched_active", ACCESS_ONCE(sched_hints_seen));
+	if (ret)
+		return ret;
 	ret = append_stat(&pos, end, "sched_stats", sched_stats_enabled);
 	if (ret)
 		return ret;

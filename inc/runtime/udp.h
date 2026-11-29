@@ -112,7 +112,7 @@ typedef void (*udpspawn_fn_t)(struct udp_spawn_data *d);
  *
  * Context: it runs in a runtime packet-processing thread (or, for loopback
  * traffic, a runtime delivery thread), before the handler thread is queued,
- * with preemption enabled but inside an RCU read-side section. Calls for
+ * with preemption disabled (inside an RCU read-side section). Calls for
  * different datagrams can run at the same time on different kthreads. It
  * must be short and must not block, yield, sleep, or take a mutex; it may
  * only read @d.

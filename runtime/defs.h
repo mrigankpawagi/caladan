@@ -307,7 +307,10 @@ enum {
 	 * reported sched_stats value says which); HINTED_STOLEN and
 	 * HINTED_OVERFLOW are always kept.
 	 * The four PICK_ and four WAIT_CYCLES_ entries are indexed by prio_class
-	 * and must stay in THREAD_PRIO_* order: NORMAL, HIGH, LOW, SOFTIRQ.
+	 * and must stay in THREAD_PRIO_* order: NORMAL, HIGH, LOW, SOFTIRQ. The
+	 * SOFTIRQ entries count all runtime threads: helpers and the service
+	 * threads that run as HIGH. PICK_INVERSIONS compares classes, so a
+	 * waiting service thread counts.
 	 */
 	STAT_PICK_NORMAL,		/* threads run, by class */
 	STAT_PICK_HIGH,

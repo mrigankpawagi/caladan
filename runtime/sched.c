@@ -332,10 +332,12 @@ static void sched_count_pick(struct kthread *k, uint32_t n, uint32_t best,
 {
 	uint64_t now = rdtsc();
 	uint8_t rank = prio_rank[th->prio_class];
+	/* runtime service threads (HIGH) count with the helper threads */
+	uint8_t bucket = th->runtime ? THREAD_PRIO_SOFTIRQ : th->prio_class;
 	uint32_t i;
 
-	k->stats[STAT_PICK_NORMAL + th->prio_class]++;
-	k->stats[STAT_WAIT_CYCLES_NORMAL + th->prio_class] +=
+	k->stats[STAT_PICK_NORMAL + bucket]++;
+	k->stats[STAT_WAIT_CYCLES_NORMAL + bucket] +=
 		now - MIN(th->enqueue_tsc, now);
 	k->stats[STAT_PICK_SCANNED] += n;
 

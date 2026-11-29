@@ -25,8 +25,10 @@ typedef struct thread thread_t;
  * class; see below.)
  *
  * What the scheduler does with them (CONFIG_THREAD_HINTS=y):
- *  - Nothing changes until some thread is given a class other than NORMAL.
- *    Until then every runqueue is plain FIFO, as without hints. After that,
+ *  - Nothing changes until some thread is given a class other than NORMAL
+ *    (or a policy is chosen with runtime_sched_policy). Until then every
+ *    runqueue is plain FIFO, as without hints; the stats report this as
+ *    sched_active 0. After that,
  *    the runtime's own threads run ahead of NORMAL application threads (see
  *    the next point); this includes loopback delivery, so a flood of
  *    loopback packets creates work that runs ahead of NORMAL threads.
