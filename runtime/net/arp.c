@@ -428,6 +428,7 @@ int arp_init_late(void)
 	arp_worker_th = thread_create(arp_worker, NULL);
 	if (!arp_worker_th)
 		return -ENOMEM;
+	thread_mark_runtime(arp_worker_th);
 
 	return 0;
 }
