@@ -662,8 +662,8 @@ fn get_rt_stat_values(map1: &StatMap, map0: &StatMap) -> Vec<String> {
 }
 
 /// One "key=delta" entry per runtime counter: how much each counter grew
-/// during the load step. cycles_per_us, sched_policy and sched_stats are
-/// reported as-is.
+/// during the load step. cycles_per_us, sched_policy, sched_active and
+/// sched_stats are settings, reported as-is.
 fn get_rt_stat_deltas(map1: &StatMap, map0: &StatMap) -> String {
     let mut keys: Vec<&String> = map1.keys().collect();
     keys.sort();
@@ -671,7 +671,11 @@ fn get_rt_stat_deltas(map1: &StatMap, map0: &StatMap) -> String {
         .map(|k| {
             let v1 = map1[*k];
             let v = match (k.as_str(), map0.get(*k)) {
-                ("cycles_per_us", _) | ("sched_policy", _) | ("sched_stats", _) | (_, None) => v1,
+                ("cycles_per_us", _)
+                | ("sched_policy", _)
+                | ("sched_active", _)
+                | ("sched_stats", _)
+                | (_, None) => v1,
                 (_, Some(v0)) => v1.saturating_sub(*v0),
             };
             format!("{}={}", k, v)
