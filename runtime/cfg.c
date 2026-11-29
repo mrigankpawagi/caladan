@@ -540,7 +540,11 @@ int cfg_load(const char *path)
 		 cfg_qdelay_us, cfg_ht_punish_us, cfg_quantum_us);
 	log_info("cfg: thread scheduling policy: %s%s, per-pick statistics %s",
 		 sched_policy_name(),
+#ifdef CONFIG_THREAD_HINTS
 		 sched_hints_seen ? "" : " (plain FIFO until a thread gets a class)",
+#else
+		 "",
+#endif
 		 sched_stats_enabled ? "on" : "off");
 	log_info("cfg: storage %s, directpath %s, transparent hugepages %s",
 #ifdef DIRECT_STORAGE
