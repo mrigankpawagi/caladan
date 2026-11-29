@@ -180,7 +180,7 @@ static void drain_overflow(struct kthread *l)
  * in plain FIFO order, exactly as without hints, so programs that never use
  * hints (including the runtime's own priorities) are unaffected.
  */
-bool sched_hints_seen;
+bool sched_hints_seen __aligned(CACHE_LINE_SIZE);
 
 #ifdef CONFIG_THREAD_HINTS
 /* run order by priority class: higher rank runs first */
@@ -944,13 +944,16 @@ static __always_inline thread_t *__thread_create(void)
  * that has been created but not yet readied. Hints take effect the next time
  * the thread is made runnable.
  *
- * Returns 0 if successful, otherwise -EINVAL if the class is invalid, or
+ * Returns 0 if successful, otherwise -EINVAL if the class is invalid or a
+ * time is too large to convert to cycles, or
  * -EPERM if @th is a runtime thread (application code running inside one,
  * e.g. an RCU callback, must not change its class).
  */
 int thread_set_hints(thread_t *th, const struct thread_hints *h)
 {
-	if (h->prio_class >= THREAD_PRIO_NR_USER)
+	if (h->prio_class >= THREAD_PRIO_NR_USER ||
+	    h->deadline_us > (UINT64_MAX - start_tsc) / cycles_per_us ||
+	    h->service_us > UINT64_MAX / cycles_per_us)
 		return -EINVAL;
 	if (unlikely(th->runtime))
 		return -EPERM;
@@ -965,8 +968,13 @@ int thread_set_hints(thread_t *th, const struct thread_hints *h)
 	th->service_tsc = h->service_us * cycles_per_us;
 	th->hinted = (th->prio_class != THREAD_PRIO_NORMAL ||
 		      th->deadline_tsc != 0);
-	/* only a class changes the order (deadline and service do not) */
-	if (th->prio_class != THREAD_PRIO_NORMAL)
+	/*
+	 * Only a class changes the order (deadline and service do not). Store
+	 * once: every pop reads this flag, so repeated stores would bounce its
+	 * cache line between cores.
+	 */
+	if (th->prio_class != THREAD_PRIO_NORMAL &&
+	    unlikely(!ACCESS_ONCE(sched_hints_seen)))
 		ACCESS_ONCE(sched_hints_seen) = true;
 	return 0;
 }
