@@ -322,7 +322,9 @@ enum {
 	STAT_PICK_DEADLINE,		/* picks of a thread with a deadline */
 	STAT_DEADLINE_MISS_AT_PICK,	/* ... made after that deadline */
 	STAT_HINTED_STOLEN,		/* hinted threads taken by work stealing */
-	STAT_HINTED_OVERFLOW,		/* hinted threads sent to the overflow list */
+	STAT_HINTED_OVERFLOW,		/* hinted threads readied into the overflow
+					   list, unseen by the policy until they
+					   move into the ring */
 
 	/* network stack counters */
 	STAT_RX_BYTES,

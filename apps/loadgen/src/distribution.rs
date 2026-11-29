@@ -90,6 +90,9 @@ impl KindMix {
             return Err(format!("kind '{}' needs a finite weight >= 0", k.name));
         }
         for (i, k) in kinds.iter().enumerate() {
+            if k.name.is_empty() || k.name.contains(char::is_whitespace) {
+                return Err(format!("kind {} needs a name without spaces", i));
+            }
             if kinds[..i].iter().any(|o| o.name == k.name) {
                 return Err(format!("kind name '{}' is used twice", k.name));
             }
@@ -99,13 +102,19 @@ impl KindMix {
             return Err("kind weights must sum to a positive number".to_string());
         }
         let mut acc = 0.0;
-        let cdf = kinds
+        let mut cdf: Vec<f64> = kinds
             .iter()
             .map(|k| {
                 acc += k.weight / total;
                 acc
             })
             .collect();
+        // end the cdf at exactly 1 at the last kind with a positive weight, so
+        // rounding can never pick a zero-weight kind
+        let last = kinds.iter().rposition(|k| k.weight > 0.0).unwrap();
+        for c in &mut cdf[last..] {
+            *c = 1.0;
+        }
         Ok(KindMix { kinds, cdf })
     }
 
@@ -153,7 +162,7 @@ impl KindMix {
     /// Draws a kind and a work amount; returns (kind index, work iterations).
     pub fn sample<R: Rng>(&self, rng: &mut R) -> (u8, u64) {
         let u: f64 = rng.gen();
-        let idx = self.cdf.iter().position(|c| u < *c).unwrap_or(self.kinds.len() - 1);
+        let idx = self.cdf.iter().position(|c| u < *c).unwrap();
         (idx as u8, self.kinds[idx].dist.sample(rng))
     }
 
@@ -165,5 +174,35 @@ impl KindMix {
         } else {
             "mix"
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rand::SeedableRng;
+
+    #[test]
+    fn parses_and_validates_kinds() {
+        let m = KindMix::parse("short/constant:170/0.2/60,long/exponential:1700/0.8").unwrap();
+        assert_eq!(m.kinds.len(), 2);
+        assert_eq!(m.kinds[0].deadline_us, 60);
+        assert_eq!(m.kinds[1].deadline_us, 0);
+        for bad in ["a/constant:1", "/constant:1/1", "a b/constant:1/1", "a/constant:1/1,a/constant:1/1",
+                    "a/constant:1/0", "a/constant:1/-1", "a/constant:1/nan", "a/constant:1/1/x"] {
+            assert!(KindMix::parse(bad).is_err(), "accepted '{}'", bad);
+        }
+    }
+
+    #[test]
+    fn never_samples_zero_weight_kinds() {
+        let m = KindMix::parse("z0/constant:1/0,a/constant:1/1,z1/constant:1/0,b/constant:1/3,z2/constant:1/0").unwrap();
+        let mut rng = rand::rngs::StdRng::seed_from_u64(1);
+        let mut n = [0usize; 5];
+        for _ in 0..40000 {
+            n[m.sample(&mut rng).0 as usize] += 1;
+        }
+        assert_eq!((n[0], n[2], n[4]), (0, 0, 0));
+        assert!((n[3] as f64 / n[1] as f64 - 3.0).abs() < 0.2, "{:?}", n);
     }
 }

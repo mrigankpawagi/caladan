@@ -852,7 +852,8 @@ fn process_result_final(
         for (key, g) in merged.iter().filter(|(k, _)| sched.groups.shows(k)) {
             let pct = |p| latency_percentile(&g.latencies, g.sent, g.responses, p);
             // a class is only learned from the reply, so class rows count
-            // answered requests only: no drops, and adherance is not theirs
+            // answered requests only (no drops); schedule adherance is
+            // measured over all requests, so only the "all" row reports it
             let is_class = key.starts_with("class:");
             println!(
                 "{}, {}, {}, {}, {}, {}, {:.1}, {:.1}, {:.1}, {:.1}, {:.1}, {:.1}, {:.1}, {}, {}, {}{}",
@@ -861,7 +862,7 @@ fn process_result_final(
                 rps_of(g.sent),
                 rps_of(g.responses),
                 if is_class { "-".to_string() } else { g.drops.to_string() },
-                if is_class { "-".to_string() } else { format!("{:.2}", schedule_adherance) },
+                "-",
                 pct(0.0),
                 pct(50.0),
                 pct(90.0),
@@ -955,30 +956,39 @@ fn process_result(sched: &RequestSchedule, packets: &mut [Packet]) -> Option<Sch
     let mut dropped = 0;
     let mut latencies = BTreeMap::new();
     let mut groups: BTreeMap<String, GroupResult> = BTreeMap::new();
+    // group keys, built once rather than per packet
+    let kind_keys: Vec<String> = sched.kinds.kinds.iter().map(|k| format!("kind:{}", k.name)).collect();
+    let class_keys: Vec<String> = (0..=255u8).map(|c| format!("class:{}", class_name(c))).collect();
+    let all_key = "all".to_string();
     for p in packets.iter() {
         if p.actual_start.is_some() {
             let spec = &sched.kinds.kinds[p.kind as usize];
-            let mut keys = vec!["all".to_string(), format!("kind:{}", spec.name)];
             let answered = match (p.actual_start, p.completion_time) {
-                (Some(start), Some(end)) if end != start => Some((end - start).as_micros() as u64),
+                (Some(start), Some(end)) if end != start => Some(end - start),
                 _ => None,
             };
-            if answered.is_some() {
-                if let Some(c) = p.class_seen {
-                    keys.push(format!("class:{}", class_name(c)));
-                }
-            }
-            for key in keys {
+            let class_key = match (answered, p.class_seen) {
+                (Some(_), Some(c)) => Some(&class_keys[c as usize]),
+                _ => None,
+            };
+            let keys = [Some(&all_key), Some(&kind_keys[p.kind as usize]), class_key];
+            for key in keys.into_iter().flatten() {
                 let is_class = key.starts_with("class:");
-                let g = groups.entry(key).or_default();
+                if !groups.contains_key(key) {
+                    groups.insert(key.clone(), GroupResult::default());
+                }
+                let g = groups.get_mut(key).unwrap();
                 match answered {
                     Some(lat) => {
                         g.sent += 1;
                         g.responses += 1;
-                        *g.latencies.entry(lat).or_insert(0) += 1;
+                        *g.latencies.entry(lat.as_micros() as u64).or_insert(0) += 1;
                         if spec.deadline_us > 0 {
+                            // compare the exact latency: rounding it down to
+                            // whole microseconds would count near misses as met
                             g.deadline_total += 1;
-                            g.deadline_met += (lat <= spec.deadline_us) as usize;
+                            g.deadline_met +=
+                                (lat <= Duration::from_micros(spec.deadline_us)) as usize;
                         }
                     }
                     None if !is_class => {
@@ -1862,6 +1872,9 @@ impl AppConfig {
             HintMap::parse(spec)?;
         }
         let ignore_hints = matches.get_flag("ignore-hints");
+        if ignore_hints && hintmap_spec.is_some() {
+            return Err("--hintmap and --ignore-hints cannot be used together".into());
+        }
 
         let mode_str = matches.get_one::<String>("mode").unwrap();
         let mode = RunMode::from_str(mode_str)?;
@@ -2229,7 +2242,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .help(
                     "Server: map request kinds to scheduling hints, \
                      kind=class[:deadline_us[:service_us]],... (e.g. 0=high:60:10,1=normal); \
-                     deadlines need the UDP spawner (the TCP server rejects them)",
+                     deadlines need the UDP spawner (the TCP server rejects them); on TCP a \
+                     request's hints apply to its connection thread's next wakeup",
                 ),
         )
         .arg(

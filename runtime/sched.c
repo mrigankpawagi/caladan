@@ -199,7 +199,8 @@ bool sched_hints_seen;
  * A policy is a choose function. Contract:
  *  - it is called with k->lock held and preemption disabled, only when the
  *    ring holds 2 or more ready threads
- *  - the ring holds n ready threads, 2 <= n <= RUNTIME_RQ_SIZE, oldest first:
+ *  - the ring holds n ready threads, 2 <= n <= RUNTIME_RQ_SIZE, in queue
+ *    order (the order they were readied, except threads readied at the head):
  *    the i-th one (0 <= i < n) is sched_rq_at(k, i)
  *  - it returns the index i of the thread to run; sched_pop_next() removes
  *    that thread and keeps the order of the others
@@ -237,10 +238,10 @@ static const uint8_t prio_rank[THREAD_PRIO_NR] = {
 };
 
 /*
- * "prio": strict priority by class (helper threads, then HIGH, NORMAL,
- * LOW), oldest first within a class. Without hints it keeps fifo's order,
- * except that runtime helper threads always run first; it reads the class
- * of each queued thread. The stock-equivalent baseline is fifo (or a build
+ * "prio": strict priority by class (helper threads, then HIGH and the
+ * runtime's service threads, then NORMAL, then LOW), in queue order within a
+ * class. Once active, even a program that sets no hints sees the runtime's
+ * own threads run first. The stock-equivalent baseline is fifo (or a build
  * with CONFIG_THREAD_HINTS=n).
  */
 static uint32_t choose_prio(const struct kthread *k, uint32_t n)
@@ -259,6 +260,10 @@ static uint32_t choose_prio(const struct kthread *k, uint32_t n)
 	return best;
 }
 
+/*
+ * The stats snapshot reports the active policy as its index in this table
+ * ("sched_policy"), so entries must only ever be appended.
+ */
 static const struct {
 	const char		*name;
 	sched_choose_fn_t	choose;
