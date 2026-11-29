@@ -178,6 +178,14 @@ static void drain_overflow(struct kthread *l)
 /* count every pick in the hint-aware statistics (runtime_sched_stats) */
 bool sched_stats_enabled;
 
+/*
+ * Set once any application thread sets a hint. Until then the scheduler pops
+ * in plain FIFO order, exactly as without hints, so programs that never use
+ * hints (including the runtime's own priorities) are unaffected. Selecting a
+ * policy explicitly (runtime_sched_policy) sets it at startup.
+ */
+bool sched_hints_seen;
+
 #ifdef CONFIG_THREAD_HINTS
 /*
  * Intra-process scheduling policies.
@@ -185,7 +193,8 @@ bool sched_stats_enabled;
  * A policy decides which ready thread in this kthread's runqueue runs next.
  * All policies are compiled in, listed in sched_policies[], and one is
  * selected at startup with the runtime config option
- * "runtime_sched_policy <name>" (default: prio).
+ * "runtime_sched_policy <name>" (default: prio). Without that option the
+ * runqueue stays plain FIFO until an application sets a hint.
  *
  * A policy is a choose function. Contract:
  *  - it is called with k->lock held and preemption disabled, only when the
@@ -278,6 +287,7 @@ int sched_policy_select(const char *name)
 			sched_choose = sched_policies[i].choose;
 			sched_choose_name = sched_policies[i].name;
 			sched_choose_index = i;
+			sched_hints_seen = true;	/* explicit choice */
 			return 0;
 		}
 	}
@@ -342,10 +352,11 @@ static void sched_count_pick(struct kthread *k, uint32_t n, uint32_t best,
  * sched_pop_next - removes and returns the next thread to run
  * @k: the kthread (its lock must be held and its runqueue non-empty)
  *
- * Asks the active policy which ready thread to run, removes it from the ring,
- * and slides the threads queued before it back by one slot so the order of
- * the remaining threads is preserved. Threads in the overflow list are not
- * considered until they move into the ring.
+ * Plain FIFO until hints are in use (sched_hints_seen); then asks the active
+ * policy which ready thread to run, removes it from the ring, and moves each
+ * thread queued before it up one slot so the order of the remaining threads
+ * is preserved. The choice is per kthread and non-preemptive, and threads in
+ * the overflow list are not considered until they move into the ring.
  */
 static thread_t *sched_pop_next(struct kthread *k)
 {
@@ -356,13 +367,13 @@ static thread_t *sched_pop_next(struct kthread *k)
 	assert_spin_lock_held(&k->lock);
 	assert(n > 0 && n <= RUNTIME_RQ_SIZE);
 
-	best = n > 1 ? sched_choose(k, n) : 0;
+	best = n > 1 && ACCESS_ONCE(sched_hints_seen) ? sched_choose(k, n) : 0;
 	BUG_ON(best >= n);
 	th = k->rq[(tail + best) % RUNTIME_RQ_SIZE];
 	if (unlikely(sched_stats_enabled))
 		sched_count_pick(k, n, best, th);
 
-	/* close the gap: slide the threads queued before @th back by one slot */
+	/* close the gap: move each thread queued before @th up one slot */
 	for (i = best; i > 0; i--)
 		k->rq[(tail + i) % RUNTIME_RQ_SIZE] =
 			k->rq[(tail + i - 1) % RUNTIME_RQ_SIZE];
@@ -1063,12 +1074,13 @@ static __always_inline thread_t *__thread_create(void)
 	th->last_cpu = myk()->curr_cpu;
 
 	/*
-	 * Priority class is inherited from the creating thread, but only if it
-	 * is a class an application could have set (never SOFTIRQ). Deadlines
-	 * and service times are not inherited.
+	 * Priority class is inherited from the creating application thread.
+	 * Threads created by the runtime's own threads (helpers and service
+	 * threads) start NORMAL. Deadlines and service times are not inherited.
 	 */
 	th->prio_class = THREAD_PRIO_NORMAL;
-	if (thread_self() && thread_self()->prio_class < THREAD_PRIO_NR_USER)
+	if (thread_self() && !thread_self()->runtime &&
+	    thread_self()->prio_class < THREAD_PRIO_NR_USER)
 		th->prio_class = thread_self()->prio_class;
 	preempt_enable();
 
@@ -1087,6 +1099,7 @@ static __always_inline thread_t *__thread_create(void)
 	th->service_tsc = 0;
 	th->hinted = (th->prio_class != THREAD_PRIO_NORMAL &&
 		      th->prio_class < THREAD_PRIO_NR_USER);
+	th->runtime = false;
 	atomic8_write(&th->interrupt_state, 0);
 
 	return th;
@@ -1118,6 +1131,8 @@ int thread_set_hints(thread_t *th, const struct thread_hints *h)
 	th->service_tsc = h->service_us * cycles_per_us;
 	th->hinted = (th->prio_class != THREAD_PRIO_NORMAL ||
 		      th->deadline_tsc != 0);
+	if (th->hinted || th->service_tsc)
+		ACCESS_ONCE(sched_hints_seen) = true;
 	return 0;
 }
 
@@ -1139,8 +1154,9 @@ void thread_get_hints(const thread_t *th, struct thread_hints *out)
  * thread_mark_softirq - marks a runtime helper thread (internal use only)
  * @th: the thread to mark
  *
- * Softirq threads always run ahead of application threads. They are kept in
- * the plain ring (head slot), so they are never counted as "hinted".
+ * Helper threads (packet, timer, storage and directpath polling) run ahead of
+ * every application thread once hints are in use. They carry no hints, and
+ * threads they create start NORMAL.
  */
 void thread_mark_softirq(thread_t *th)
 {
@@ -1148,6 +1164,43 @@ void thread_mark_softirq(thread_t *th)
 	th->deadline_tsc = 0;
 	th->service_tsc = 0;
 	th->hinted = false;
+	th->runtime = true;
+}
+
+/**
+ * thread_mark_runtime - marks a runtime service thread (internal use only)
+ * @th: the thread to mark (created, not yet readied)
+ *
+ * Service threads (TCP timers and retransmits, RCU, ARP, flow registration,
+ * loopback delivery) run as HIGH, so application threads marked HIGH cannot
+ * starve them, and threads they create start NORMAL instead of inheriting.
+ * This does not count as an application using hints.
+ */
+void thread_mark_runtime(thread_t *th)
+{
+	th->prio_class = THREAD_PRIO_HIGH;
+	th->deadline_tsc = 0;
+	th->service_tsc = 0;
+	th->hinted = false;
+	th->runtime = true;
+}
+
+/**
+ * thread_spawn_runtime - creates and launches a runtime service thread
+ * @fn: a function pointer to the starting method of the thread
+ * @arg: an argument passed to @fn
+ *
+ * Returns 0 if successful, otherwise -ENOMEM if out of memory.
+ */
+int thread_spawn_runtime(thread_fn_t fn, void *arg)
+{
+	thread_t *th = thread_create(fn, arg);
+
+	if (unlikely(!th))
+		return -ENOMEM;
+	thread_mark_runtime(th);
+	thread_ready(th);
+	return 0;
 }
 
 /**

@@ -153,5 +153,5 @@ void synchronize_rcu(void)
  */
 int rcu_init_late(void)
 {
-	return thread_spawn(rcu_worker, NULL);
+	return thread_spawn_runtime(rcu_worker, NULL);
 }
