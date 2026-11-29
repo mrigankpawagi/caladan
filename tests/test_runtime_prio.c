@@ -209,9 +209,13 @@ static char *single_kthread_config(const char *in)
 	int fd;
 
 	fin = fopen(in, "r");
-	fd = mkstemp(cfg_path);
-	if (!fin || fd < 0)
+	if (!fin)
 		return NULL;
+	fd = mkstemp(cfg_path);
+	if (fd < 0) {
+		fclose(fin);
+		return NULL;
+	}
 	fout = fdopen(fd, "w");
 	while (fgets(line, sizeof(line), fin)) {
 		if (!strncmp(line, "runtime_kthreads", 16) ||
@@ -220,7 +224,8 @@ static char *single_kthread_config(const char *in)
 			continue;
 		fputs(line, fout);
 	}
-	fputs("runtime_kthreads 1\nruntime_guaranteed_kthreads 0\n", fout);
+	/* leading newline in case the last line had none */
+	fputs("\nruntime_kthreads 1\nruntime_guaranteed_kthreads 0\n", fout);
 	fclose(fin);
 	fclose(fout);
 	return cfg_path;

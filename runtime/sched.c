@@ -175,7 +175,8 @@ static void drain_overflow(struct kthread *l)
 }
 
 /*
- * Set once any application thread sets a hint. Until then the scheduler pops
+ * Set once any application thread is given a class other than NORMAL (a
+ * deadline or service time alone does not count). Until then the scheduler pops
  * in plain FIFO order, exactly as without hints, so programs that never use
  * hints (including the runtime's own priorities) are unaffected.
  */
@@ -943,12 +944,16 @@ static __always_inline thread_t *__thread_create(void)
  * that has been created but not yet readied. Hints take effect the next time
  * the thread is made runnable.
  *
- * Returns 0 if successful, otherwise -EINVAL if the class is invalid.
+ * Returns 0 if successful, otherwise -EINVAL if the class is invalid, or
+ * -EPERM if @th is a runtime thread (application code running inside one,
+ * e.g. an RCU callback, must not change its class).
  */
 int thread_set_hints(thread_t *th, const struct thread_hints *h)
 {
 	if (h->prio_class >= THREAD_PRIO_NR_USER)
 		return -EINVAL;
+	if (unlikely(th->runtime))
+		return -EPERM;
 
 	/* the thread must not be sitting in a runqueue right now */
 	assert(!th->thread_ready);
@@ -960,7 +965,8 @@ int thread_set_hints(thread_t *th, const struct thread_hints *h)
 	th->service_tsc = h->service_us * cycles_per_us;
 	th->hinted = (th->prio_class != THREAD_PRIO_NORMAL ||
 		      th->deadline_tsc != 0);
-	if (th->hinted || th->service_tsc)
+	/* only a class changes the order (deadline and service do not) */
+	if (th->prio_class != THREAD_PRIO_NORMAL)
 		ACCESS_ONCE(sched_hints_seen) = true;
 	return 0;
 }

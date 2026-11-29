@@ -186,7 +186,7 @@ static void stat_tcp_server(void *arg)
 	while (true) {
 		ret = tcp_accept(q, &c);
 		BUG_ON(ret);
-		ret = thread_spawn(stat_tcp_worker, c);
+		ret = thread_spawn_runtime(stat_tcp_worker, c);
 		WARN_ON(ret);
 	}
 }
@@ -237,9 +237,9 @@ int stat_init_late(void)
 {
 	int ret;
 
-	ret = thread_spawn(stat_tcp_server, NULL);
+	ret = thread_spawn_runtime(stat_tcp_server, NULL);
 	if (ret)
 		return ret;
 
-	return thread_spawn(stat_worker_udp, NULL);
+	return thread_spawn_runtime(stat_worker_udp, NULL);
 }
