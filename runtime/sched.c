@@ -177,6 +177,8 @@ static void drain_overflow(struct kthread *l)
 
 /* count every pick in the hint-aware statistics (runtime_sched_stats) */
 bool sched_stats_enabled;
+/* process arrived packets before the runqueue (runtime_sched_softirq_first) */
+bool sched_softirq_first;
 
 /*
  * Set the first time an application thread is given a non-NORMAL class, or
@@ -187,6 +189,12 @@ bool sched_policy_active __aligned(CACHE_LINE_SIZE);
 
 #ifdef CONFIG_THREAD_HINTS
 #include "sched_policy.h"
+
+/* stores @th's sort key (sched_policy.h); a no-op without hint support */
+static inline void sched_key_set(thread_t *th, uint64_t key)
+{
+	th->sched_key = key;
+}
 
 /* opens the gate; stores once, since every pop reads the flag */
 static inline void sched_note_class(const thread_t *th)
@@ -250,7 +258,7 @@ static void sched_count_pick(struct kthread *k, uint32_t n, uint32_t best,
 			     thread_t *th)
 {
 	uint64_t now = rdtsc();
-	uint8_t rank = prio_rank[th->prio_class];
+	uint8_t cls = sched_key_class[th->prio_class];
 	/* runtime service threads (HIGH) count with the helper threads */
 	uint8_t bucket = th->runtime_thread ? THREAD_PRIO_SOFTIRQ : th->prio_class;
 	uint32_t i;
@@ -262,7 +270,7 @@ static void sched_count_pick(struct kthread *k, uint32_t n, uint32_t best,
 
 	for (i = 0; i < n; i++) {
 		if (i != best &&
-		    prio_rank[sched_rq_at(k, i)->prio_class] > rank) {
+		    sched_key_class[sched_rq_at(k, i)->prio_class] < cls) {
 			k->stats[STAT_PICK_INVERSIONS]++;
 			break;
 		}
@@ -291,8 +299,17 @@ static thread_t *sched_pop_next(struct kthread *k)
 	assert_spin_lock_held(&k->lock);
 	assert(n > 0 && n <= RUNTIME_RQ_SIZE);
 
-	best = n > 1 && ACCESS_ONCE(sched_policy_active) ?
-	       sched_policy->choose(k, n) : 0;
+	if (n == 1 || !ACCESS_ONCE(sched_policy_active)) {
+		best = 0;
+	} else if (likely(!sched_stats_enabled)) {
+		best = sched_policy->choose(k, n);
+	} else {
+		uint64_t t0 = rdtsc();
+
+		best = sched_policy->choose(k, n);
+		k->stats[STAT_PICK_CALLS]++;
+		k->stats[STAT_PICK_CYCLES] += rdtsc() - t0;
+	}
 	assert(best < n);
 	th = k->rq[(tail + best) % RUNTIME_RQ_SIZE];
 	if (unlikely(sched_stats_enabled))
@@ -308,6 +325,9 @@ static thread_t *sched_pop_next(struct kthread *k)
 }
 #else
 static inline void sched_note_class(const thread_t *th) {}
+
+/* a macro, so the key expression (sched_key_make()) is not compiled */
+#define sched_key_set(th, key) do { } while (0)
 
 static inline thread_t *sched_pop_next(struct kthread *k)
 {
@@ -367,8 +387,11 @@ static uint32_t drain_threads(struct kthread *k, struct list_head *l, uint32_t n
 			if (!th)
 				break;
 		}
-		if (update_tail && thread_is_hinted(th))
-			STAT(HINTED_STOLEN)++;
+		if (update_tail) {
+			STAT(THREADS_STOLEN)++;
+			if (thread_is_hinted(th))
+				STAT(HINTED_STOLEN)++;
+		}
 		list_add_tail(l, &th->link);
 	}
 
@@ -532,6 +555,21 @@ static __noinline void schedule(void)
 	if (unlikely(!list_empty(&l->rq_overflow)))
 		drain_overflow(l);
 
+	/*
+	 * With runtime_sched_softirq_first, turn arrived packets into threads
+	 * before picking, so the policy sees new requests and their hints.
+	 * Otherwise packets wait until the runqueue is empty, the 50 us
+	 * watchdog fires, a thread yields, or an idle core steals the work. Only
+	 * while the ring has room: threads beyond it go to the overflow list,
+	 * which no policy sees.
+	 */
+	if (sched_softirq_first &&
+	    l->rq_head - l->rq_tail < RUNTIME_RQ_SIZE &&
+	    softirq_run_locked(l)) {
+		STAT(SOFTIRQS_LOCAL)++;
+		goto done;
+	}
+
 	/* first try the local runqueue */
 	if (l->rq_head != l->rq_tail)
 		goto done;
@@ -642,6 +680,7 @@ static __always_inline void enter_schedule(thread_t *curth)
 	/* slow path: switch from the uthread stack to the runtime stack */
 	if (k->rq_head == k->rq_tail ||
 	    preempt_cede_needed(k) ||
+	    (sched_softirq_first && softirq_pending(k, now_tsc)) ||
 	    (!disable_watchdog &&
 	     unlikely(now_tsc - k->last_softirq_tsc >
 		      cycles_per_us * RUNTIME_WATCHDOG_US))) {
@@ -1009,6 +1048,7 @@ static __always_inline thread_t *__thread_create(void)
 	self = thread_self();
 	th->prio_class = (self && !self->runtime_thread) ?
 			 self->prio_class : THREAD_PRIO_NORMAL;
+	sched_key_set(th, sched_key_make(th->prio_class, 0, 0));
 	preempt_enable();
 
 	th->stack = s;
@@ -1064,7 +1104,9 @@ int thread_set_hints(thread_t *th, const struct thread_hints *h)
 	th->service_tsc = h->service_us * cycles_per_us;
 	th->hinted = (th->prio_class != THREAD_PRIO_NORMAL ||
 		      th->deadline_tsc != 0);
-	sched_note_class(th);	/* only a class changes the order */
+	sched_key_set(th, sched_key_make(h->prio_class, h->deadline_us,
+					 h->service_us));
+	sched_note_class(th);	/* only a class opens the gate */
 	return 0;
 }
 
@@ -1095,6 +1137,7 @@ void thread_mark_runtime(thread_t *th)
 	th->prio_class = THREAD_PRIO_HIGH;
 	th->hinted = false;
 	th->runtime_thread = true;
+	sched_key_set(th, sched_key_make(THREAD_PRIO_HIGH, 0, 0));
 }
 
 /**
@@ -1108,6 +1151,7 @@ void thread_mark_softirq(thread_t *th)
 {
 	thread_mark_runtime(th);
 	th->prio_class = THREAD_PRIO_SOFTIRQ;
+	sched_key_set(th, 0);	/* helper threads sort first */
 }
 
 /**

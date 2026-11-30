@@ -37,7 +37,9 @@ typedef struct thread thread_t;
  *    allocation).
  *  - No priority inheritance; a HIGH thread yielding while it waits on a
  *    lower-class thread on the same kthread can livelock.
- *  - deadline_us and service_us are stored but do not yet affect order.
+ *  - deadline_us affects order only under the prio_edf, hinted and edf
+ *    policies, and service_us only under hinted (see
+ *    runtime/sched_policy.h).
  */
 
 /* priority classes; NORMAL is 0 so that a zeroed hint struct is the default */
@@ -74,6 +76,7 @@ struct thread {
 	uint16_t	cur_kthread;
 	uint64_t	ready_tsc;	/* may be backdated (see thread_ready_head) */
 	uint64_t	enqueue_tsc;	/* when last readied (wait accounting) */
+	uint64_t	sched_key;	/* hints packed for the policy (sched_policy.h) */
 	uint64_t	total_cycles;
 	uint64_t	deadline_tsc;	/* absolute rdtsc() value; 0 = none */
 	uint64_t	service_tsc;	/* expected run time in cycles; 0 = unknown */

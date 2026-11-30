@@ -328,6 +328,9 @@ enum {
 	STAT_HINTED_OVERFLOW,		/* hinted threads readied into the overflow
 					   list, unseen by the policy until they
 					   move into the ring */
+	STAT_PICK_CALLS,		/* calls to the policy (runqueue depth >= 2),
+					   counted only with runtime_sched_stats */
+	STAT_PICK_CYCLES,		/* cycles spent in those calls (likewise) */
 
 	/* network stack counters */
 	STAT_RX_BYTES,
@@ -777,6 +780,7 @@ extern const char *sched_policy_name(void);
 extern int sched_policy_index(void);
 extern bool sched_policy_active;
 extern bool sched_stats_enabled;
+extern bool sched_softirq_first;
 
 /**
  * thread_is_hinted - true if @th carries scheduling hints. Compiles to false
