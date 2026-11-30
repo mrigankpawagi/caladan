@@ -539,9 +539,11 @@ def scorecard(session):
                       for g in CONSTRUCTION_TIES.get(wid, []))
             tr = res[wid]["top_ratio"].get(c, {})
             txt = "%s%.2f%s" % (">=" if ge else "", m, " =" if tie else "")
+            cell = txt
             if ge and tr:  # the pre-registered tie-break inside censored cells
+                cell += " (%.2f)" % statistics.median(tr.values())
                 txt += "\n(%.2f)" % statistics.median(tr.values())
-            cells.append(txt)
+            cells.append(cell)
             shade = min(max((m - 0.7) / 0.2, 0.0), 1.0)  # floats: an int indexes the colormap
             ax.add_patch(plt.Rectangle((j, i), 0.96, 0.9, color=cmap(shade)))
             ax.text(j + 0.48, i + 0.45, txt, ha="center", va="center", fontsize=8,

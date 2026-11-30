@@ -185,12 +185,12 @@ dwait = growth of the kind's mean latency over rho 0.50, net of the change in it
 | hinted+rx | 0.80 | 8.5 (2.7 / 9) yes | 19.4 (16.2 / 75) yes |
 | hinted+rx | 0.85 | 11.4 (3.3 / 10) NO | 32.9 (26.5 / 118) yes |
 | hinted+rx | 0.90 | 15.6 (4.0 / 12) NO | 65.9 (47.7 / 205) yes |
-| edf | 0.80 | 15.7 (12.2 / 56) yes | 15.6 (12.2 / 56) yes |
-| edf | 0.85 | 26.2 (19.7 / 86) yes | 26.3 (19.7 / 86) yes |
-| edf | 0.90 | 49.9 (34.9 / 148) yes | 49.8 (34.9 / 148) yes |
-| edf+rx | 0.80 | 16.2 (12.2 / 56) yes | 16.3 (12.2 / 56) yes |
-| edf+rx | 0.85 | 27.3 (19.7 / 86) yes | 27.3 (19.7 / 86) yes |
-| edf+rx | 0.90 | 57.5 (34.9 / 148) yes | 57.5 (34.9 / 148) yes |
+| edf | 0.80 | 15.7 (12.2 / 56) NO | 15.6 (12.2 / 56) NO |
+| edf | 0.85 | 26.2 (19.7 / 86) NO | 26.3 (19.7 / 86) NO |
+| edf | 0.90 | 49.9 (34.9 / 148) NO | 49.8 (34.9 / 148) NO |
+| edf+rx | 0.80 | 16.2 (12.2 / 56) NO | 16.3 (12.2 / 56) NO |
+| edf+rx | 0.85 | 27.3 (19.7 / 86) NO | 27.3 (19.7 / 86) NO |
+| edf+rx | 0.90 | 57.5 (34.9 / 148) NO | 57.5 (34.9 / 148) NO |
 
-Pre-registered check passes in 15 of 30 cells (policies without +rx).
+Pre-registered check passes in 9 of 30 cells (policies without +rx).
 

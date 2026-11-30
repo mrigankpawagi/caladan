@@ -131,12 +131,12 @@ dwait = growth of the kind's mean latency over rho 0.50, net of the change in it
 | fifo+rx | 0.80 | 5.9 (3.4 / 15) NO | 5.9 (3.4 / 15) NO |
 | fifo+rx | 0.85 | 10.1 (5.4 / 24) NO | 10.1 (5.4 / 24) NO |
 | fifo+rx | 0.90 | 21.2 (9.6 / 41) NO | 21.2 (9.6 / 41) NO |
-| prio | 0.80 | 5.7 (3.4 / 15) yes | 5.7 (3.4 / 15) yes |
-| prio | 0.85 | 9.6 (5.4 / 24) yes | 9.6 (5.4 / 24) yes |
-| prio | 0.90 | 19.1 (9.6 / 41) yes | 19.2 (9.6 / 41) yes |
-| prio+rx | 0.80 | 5.9 (3.4 / 15) yes | 5.9 (3.4 / 15) yes |
-| prio+rx | 0.85 | 10.2 (5.4 / 24) yes | 10.2 (5.4 / 24) yes |
-| prio+rx | 0.90 | 21.7 (9.6 / 41) yes | 21.6 (9.6 / 41) yes |
+| prio | 0.80 | 5.7 (3.4 / 15) NO | 5.7 (3.4 / 15) NO |
+| prio | 0.85 | 9.6 (5.4 / 24) NO | 9.6 (5.4 / 24) NO |
+| prio | 0.90 | 19.1 (9.6 / 41) NO | 19.2 (9.6 / 41) NO |
+| prio+rx | 0.80 | 5.9 (3.4 / 15) NO | 5.9 (3.4 / 15) NO |
+| prio+rx | 0.85 | 10.2 (5.4 / 24) NO | 10.2 (5.4 / 24) NO |
+| prio+rx | 0.90 | 21.7 (9.6 / 41) NO | 21.6 (9.6 / 41) NO |
 | prio_edf | 0.80 | 3.9 (0.7 / 2) NO | 6.2 (4.0 / 19) yes |
 | prio_edf | 0.85 | 6.3 (0.8 / 2) NO | 10.5 (6.6 / 29) yes |
 | prio_edf | 0.90 | 10.8 (1.0 / 3) NO | 21.6 (11.8 / 50) yes |
@@ -156,5 +156,5 @@ dwait = growth of the kind's mean latency over rho 0.50, net of the change in it
 | edf+rx | 0.85 | 3.3 (0.8 / 2) NO | 12.0 (6.6 / 29) yes |
 | edf+rx | 0.90 | 4.3 (1.0 / 3) NO | 26.3 (11.8 / 50) yes |
 
-Pre-registered check passes in 15 of 30 cells (policies without +rx).
+Pre-registered check passes in 9 of 30 cells (policies without +rx).
 
