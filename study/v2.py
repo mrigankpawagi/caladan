@@ -459,12 +459,14 @@ def plot_workload(name, spec, kinds, scored, configs, grid, p99, sload, segs):
                edgecolor="#fcfcfb", linewidth=1)
         ax.plot([i, i], [vals[0], vals[-1]], color="#0b0b0b", linewidth=1)
         ge = all(cz == ">=" for _, cz in per.values())
+        crowded = len(configs) > 6  # upright labels would overlap
         ax.annotate((">=%.2f" if ge else "%.2f") % m, (i, m), xytext=(0, 3),
-                    textcoords="offset points", ha="center", fontsize=7.5, color="#0b0b0b")
+                    textcoords="offset points", ha="center", va="bottom", fontsize=7.5,
+                    color="#0b0b0b", rotation=90 if crowded else 0)
         xs.append(i)
         labels.append(c)
     ax.set_xticks(xs, labels, rotation=45, ha="right")
-    ax.set_ylim(min(grid) - 0.05, max(grid) + 0.08)
+    ax.set_ylim(min(grid) - 0.05, max(grid) + (0.16 if len(configs) > 6 else 0.08))
     ax.set_title("SLO-load (higher is better)", fontsize=9.5, loc="left", color="#0b0b0b")
     h, lab = axes[0].get_legend_handles_labels()
     fig.legend(h, lab, loc="upper center", ncol=min(len(lab), 10), frameon=False, fontsize=8.5,
@@ -1046,7 +1048,8 @@ def numbers(session, cost_session, rerun_session, diag_session):
 
 
 def main():
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("args", nargs="+")
     ap.add_argument("--variant")
     ap.add_argument("--knee", action="store_true")

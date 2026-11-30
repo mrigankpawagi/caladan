@@ -1,132 +1,449 @@
-# Scheduling hints in Caladan: what the study found (v2)
+# Scheduling hints in Caladan
 
-This report answers the five review questions on #5.
+Caladan's runtime runs each core's ready threads in arrival order. This study asks whether that order should instead use *hints* that an application attaches to a request: its class (HIGH, NORMAL or LOW), its deadline, and its expected service time. It adds a ladder of simple policies that read those hints, measures them on six workloads chosen to be explainable from their service times, and measures what scheduling costs.
 
-- **Design.** The design was pre-registered in [DESIGN-v2.md](DESIGN-v2.md) before any v2 measurement run, and amended twice before the main runs, after independent methods and design reviews. Between those two amendments, a one-repeat harness check of `fifo` and `hinted+rx` on W2b ran (its data were committed with the second amendment, 699fc28); it is not used in any result here. A third amendment, and a note after the rerun it called for, concern only the W5 burst runs.
-- **History.** Version 1's report stays in [REPORT-v1.md](REPORT-v1.md). The last section lists what v1 got wrong.
-- **Data.** Unless labelled otherwise, every number comes from session `v2`, interleaved, with 3 repeats (W1: 2 repeats, plus a 10 k second stage in the same session). The CPU clock was pinned at 2.4 GHz. Raw client output, tables and analysis code are under `study/`.
-- **Other sessions, labelled where used:**
-  - the in-run pick cost (`v2cost`, stats on);
-  - the microbenchmark (`pickbench/results-v2-hp070.csv`);
-  - the burst diagnostic (`diag`) and burst rerun (`v2b`).
-- **Labels.** Results that were not pre-registered are labelled **post hoc**.
+**The answer:** one rule, `hinted` (class, then deadline, then size), keeps every latency target up to a load of 0.90 or more (the median of three repeats) on every workload but one: 0.82 on the deadline workload, against 0.72–0.76 for arrival order. It costs at most 4.8% of capacity in a deliberate worst case. Processing arrived packets before the runqueue (`+rx`) helps the requests the order favours, but costs more than the 5% budget, so it stays opt-in.
+
+The study answers five questions from a review of an earlier exploratory version:
+
+1. Is the cost of scheduling counted? ([Overhead](#overhead))
+2. How do policies interact with Caladan's load balancing across cores? ([W5](#w5-core-count-and-burstable-cores), [Where a request's time goes](#where-a-requests-time-goes))
+3. Are the policies explainable? ([Policies](#policies))
+4. Are the workloads few, interesting, and explainable from service times? ([Workloads](#workloads), [The queueing explanation](#the-queueing-explanation))
+5. Is there a best policy that is cheap to run and simple to understand? ([Summary](#summary))
 
 ![SLO-load: every configuration on every workload](plots/v2-scorecard-v2.png)
 
-## The answers
+## How to read this report
 
-**Q5 and Q3. A ladder of explainable policies, and the best one.**
+**Terms.**
+- **ρ (rho), the offered load:** the request rate times the mean handler time, divided by the server's cores. At ρ = 0.9 the handlers alone keep the cores 90% busy. Handler times were measured in place ([calibration.json](calibration.json)). Packet processing is not included, so the cores are a little busier than ρ.
+- **p99:** the 99th-percentile latency of one request kind, measured by the client.
+- **SLO:** a latency target per request kind: its p99 must stay at or below the SLO. Kinds with an SLO are *scored*. The others are *price* kinds: their latency shows what an order costs the work it defers.
+- **SLO-load:** the highest load at which every scored kind meets its SLO, on the grid ρ = 0.5, 0.6, 0.7, 0.8, 0.85, 0.9, interpolated between grid points. "≥ 0.90" means it never failed within the grid. Higher is better.
+- **The paired rule:** each configuration runs 3 times, interleaved with the others in a shuffled order. Two configurations differ only if all three per-repeat ratios lie beyond ±5% on the same side. They tie if all three lie within ±5%; anything else is *inconclusive*. When both SLO-loads are "≥ 0.90", the tie-break compares the worst scored p99/SLO at ρ = 0.9.
 
-Each thread's hints are packed once into a 64-bit key: class, then deadline, then expected service time. Each policy runs the queued thread with the smallest *prefix* of that key:
+**Design.** The metrics, SLOs, load grid, decision rule and predictions were pre-registered in [DESIGN-v2.md](DESIGN-v2.md) before any measurement run; it amends [DESIGN.md](DESIGN.md), the original plan. It was amended twice before the main runs, after independent methods and design reviews. Between those two amendments, a one-repeat harness check of `fifo` and `hinted+rx` on W2b ran; its data were committed with the second amendment (699fc28) and are not used here. A third amendment, and a note after the rerun it called for, concern only the W5 burst runs. Results that were not pre-registered are labelled **post hoc**.
 
-| policy | reads | rule |
+**Data.** Unless labelled otherwise, every number comes from session `v2`: server and client on one node, 3 interleaved repeats (W1: 2), the CPU clock pinned at 2.4 GHz. Other sessions, labelled where used: `v2cost` (W2b with per-pick counters on), `v2b` (the W5 burst rerun) and `diag` (a W5 burst diagnostic). Every number is in a file under [results/](results) written by a committed script ([README.md](README.md)). The numbers no table states directly are in [results/numbers-v2.md](results/numbers-v2.md).
+
+**History.** An earlier exploratory version of this study is in this branch's history ([REPORT-v1.md at 863d9ab](https://github.com/mrigankpawagi/caladan/blob/863d9ab22aaa1fe29b1f7a29dde11085d4531a86/study/REPORT-v1.md)).
+
+## Summary
+
+- **The ladder climbs as the information it reads allows.** `fifo` reaches an SLO-load of 0.72–0.76 on every workload. `prio` lifts the class workloads (W2b, W6) to ≥ 0.90. `prio_edf` lifts the deadline workload (W3) from 0.76 to 0.82. `hinted` lifts the size workloads (W2a, W4) from 0.72 to 0.90.
+- **Ties hold.** Every pair of configurations the ladder makes identical by construction ties on SLO-load (W2b's `prio` family and W6's `prio_edf` and `hinted` through the tie-break). On p99, the decision rule called none of the 147 such A/A comparisons different.
+- **The best policy is `hinted`.** It is one rule with no tuned constants. It reaches ≥ 0.90 or 0.90 on every workload except W3 (0.82), and costs 4.8% of capacity against `fifo` in the worst case, inside the pre-registered 5% budget.
+- **`+rx` is an opt-in with a trade.** It lowers the favoured kinds' worst p99/SLO by 29% on W2b and W6 (48% for W3's tight kind) and lifts W3 to ≥ 0.90. It costs a further 2.5% of capacity (`hinted+rx` −7.2% against `fifo`, outside the budget), and 13 of the 25 kind–policy cells it does not help are worse in every repeat, by 5–46%.
+- **The price is paid by the kinds the order defers.** At ρ = 0.9, W2b's long requests' p99 is 18–44% above fifo's, and W6's bulk work's 25–35% (30–58% with `+rx`).
+- **Most of a favoured request's remaining wait happens before it becomes a thread,** in its core's receive queue, where no policy can act ([Where a request's time goes](#where-a-requests-time-goes)).
+- **Ordering matters most on few cores,** and did not change how the IOKernel grants burstable cores ([W5](#w5-core-count-and-burstable-cores)).
+
+## Workloads
+
+Each workload is a mix of request kinds with constant service times. The client picks each request's kind at random by weight, and a classifier on the server gives each kind its hint. A hint is written class:deadline:size, with the deadline relative to arrival and the size the expected service time, both in µs; "–" means not given. The workload files are in [workloads/](workloads).
+
+| workload | what it tests | kind (weight) | service (µs) | hint | SLO (µs) | server cores |
+|---|---|---|---|---|---|---|
+| W2b class | class alone separates the kinds | short (0.8) | 5 | HIGH:–:– | 100 | 4 |
+| | | long (0.2) | 50 | NORMAL:–:– | price | |
+| W3 deadline | a deadline within one class | tight (0.2) | 10 | HIGH:50:10 | 50 | 4 |
+| | | loose (0.8) | 10 | HIGH:500:10 | 500 | |
+| W2a size | size alone separates the kinds | short (0.8) | 5 | NORMAL:–:5 | 100 | 4 |
+| | | long (0.2) | 50 | NORMAL:–:50 | 550 | |
+| W4 wrong size | W2a with 10% of long requests claiming 5 µs | short (0.8) | 5 | NORMAL:–:5 | 100 | 4 |
+| | | long (0.18) | 50 | NORMAL:–:50 | 550 | |
+| | | liar (0.02) | 50 | NORMAL:–:5 | 550 | |
+| W6 all hints | class and deadline disagree | tight (0.2) | 5 | HIGH:100:5 | 100 | 4 |
+| | | loose (0.6) | 5 | HIGH:300:5 | 300 | |
+| | | bulk (0.2) | 50 | NORMAL:100:50 | price | |
+| W5 cores | W2b's traffic on fewer or more cores, and next to a batch job | as W2b | | | | 2, 4 or 6; or 2 guaranteed + 2 burstable |
+| W1 cost | the policies' cost at saturation | tiny (1) | 1 | HIGH:1000:1 | (knee: p99 ≤ 70) | 2 |
+
+The workloads are ordered by the information they need: W2b needs the class, W3 the deadline within a class, W2a the size, W4 the size when some sizes are wrong, and W6 every hint, with class and deadline in conflict. In W5's burst variant, a best-effort batch job runs on the cores the server does not hold, and the IOKernel lends the server up to 2 more cores when it is congested.
+
+## Policies
+
+Each thread's hints are packed once, when they are set, into a 64-bit sort key: class first, then deadline, then size ([runtime/sched_policy.h](../runtime/sched_policy.h)). Each policy runs the queued thread with the smallest *prefix* of that key. So each rung of the ladder reads one more hint, and only breaks the ties the rung below leaves. Threads that tie run in arrival order.
+
+| configuration | reads | rule |
 |---|---|---|
-| `fifo` | nothing | earliest ring slot (stock Caladan) |
+| `stock` | – | Caladan built without hint support (`CONFIG_THREAD_HINTS=n`): arrival order. The baseline for the cost of carrying hints (W1 only). |
+| `fifo` | nothing | arrival order, in a build with hints |
 | `prio` | class | highest class first |
-| `prio_edf` | + deadline | then earliest deadline |
-| `hinted` | + size | then smallest expected service time |
-| `edf` (foil) | deadline only | earliest deadline, ignoring class |
+| `prio_edf` | class, deadline | highest class, then earliest deadline |
+| `hinted` | class, deadline, size | highest class, then earliest deadline, then smallest expected service time |
+| `edf` (foil) | deadline | earliest deadline, ignoring class |
+| `+rx` | added to a policy | `runtime_sched_softirq_first 1`: before each pick, turn the packets that have arrived into threads, so the policy sees new requests and their hints. By default a core processes its packets only when its runqueue is empty, a 50 µs watchdog fires, a thread yields, or an idle core steals the work. |
 
-Each rung only breaks the ties the rung below leaves. On the headline metric, the ladder climbs exactly as the information it reads allows. SLO-load is the highest load at which every latency-critical kind meets its SLO:
+`edf` is a foil: it shows what happens when deadlines are trusted over class. Every policy except `fifo` runs the runtime's own packet and timer threads first. [pickbench/policytest.c](pickbench/policytest.c) checks each policy against a direct comparison of the hint fields.
 
-- **fifo** reaches 0.72–0.76 on every workload.
-- **`prio`** lifts the class workloads (W2b, W6) to ≥ 0.9.
-- **`prio_edf`** lifts the deadline workload (W3) from 0.76 to 0.82.
-- **`hinted`** lifts the size workloads (W2a, W4) from 0.72 to 0.90.
-- **`hinted+rx`** (packets processed before the runqueue) reaches ≥ 0.9 on W2b, W3, W2a and W6. On W4 it is 0.89–0.90: it crosses at 0.89 in 2 of 3 repeats, through the scored long kind.
-- **Ties:** every pair of configurations the ladder makes identical by construction is a tie on SLO-load (on W2b's `prio` family and W6's `prio_edf`/`hinted`, through the tie-break at ρ = 0.9). On p99 the decision rule never calls two identical configurations different: 0 of 147 comparisons (86 ties, 61 inconclusive).
+In each workload, some rungs are identical by construction, because the hints that would separate them are missing. These must tie, so they serve as A/A tests of the harness:
 
-**The best policy is `hinted`.**
-- It is one rule with no tuned constants, and it reaches ≥ 0.9 or 0.90 on every workload except W3 (0.82).
-- Its worst-case capacity cost is 4.8% against `fifo` at the W1 knee, inside the 5% budget.
-
-**`runtime_sched_softirq_first` (`+rx`) is an opt-in, with a trade.**
-- **Gains:**
-  - the favoured kinds' worst p99/SLO falls 29% on W2b and W6 (48% for W3's tight kind);
-  - W3's SLO-load rises to ≥ 0.9.
-- **Costs:**
-  - **Capacity:** 2.5% more at the W1 knee, putting `hinted+rx` at −7.2% against `fifo`. That is **outside the 5% budget.**
-  - **Other kinds' tails:** of the 25 kind–policy cells that do not gain at ρ = 0.9, 13 are worse in every repeat (by 5–46%) and 12 are ties or inconclusive (−10% to +24%). That includes kinds that are themselves scored: in W2a and W4, long requests' p99 worsens and W4's worst p99/SLO at 0.9 reaches 1.03.
-
-**The price is paid by the kinds the order defers.** At ρ = 0.9:
-- long requests' p99 is 18–44% above fifo's (W2b), and bulk work's 25–35% above (W6), 30–58% with `+rx`;
-- `+rx` changes those kinds' p99 by −10% to +24% relative to the same policy without it.
-
-
-**Q1. The cost of scheduling.** Measured three ways:
-1. **Microbenchmark** (`pickbench/results-v2-hp070.csv`), **depth 32, in cache:** `prio_edf`, `hinted` and `edf` cost 428–456 cycles per pick. v1's `hinted` cost 867. `prio` costs 288, so the pre-registered "all within 15%" **failed** for `prio`. A likely reason, not tested: `prio`'s 2-bit class gives fewer distinct key values, so its "new minimum" branch is easier to predict.
-2. **In real runs** (W2b, session `v2cost`, stats on): 52–68 cycles per call for every key policy at ρ = 0.8–0.9, and 38–68 over all loads. That includes timing the call: `fifo`, whose choice is immediate, measures 28–30. The policy uses at most 0.11% of server CPU. A pick sees 1.3–2.9 threads on average.
-3. **Capacity knee (W1, worst case):** carrying hints costs 4% (`stock` 1.30 M vs `fifo` 1.25 M req/s). The key policies cost another 2.4–4.8%, with `hinted` at −4.8%, inside the 5% budget, against 7.1% of collapsed goodput in v1. `+rx` costs a further 2.5%. See *Cost* below.
-
-**Q2. Load balancing across cores.**
-- **Two levels of stealing.** Caladan balances load at two levels, and v2 measures both per request:
-  - idle cores steal *packet processing*: 10%, 25% and 34% of requests on 2, 4 and 6 cores;
-  - idle cores steal *threads*: 9%, 15% and 19% under fifo.
-
-  These shares are at ρ = 0.9. They are higher at light load (44% of packets at ρ = 0.5 in W2b).
-- **Ordering's gain shrinks as cores pool the queue,** measured on unclipped quantities at ρ = 0.9:
-  - fifo's short-request p99/SLO is 5.77, 3.60 and 2.58 on 2, 4 and 6 cores, against 0.89, 0.84 and 0.84 for `prio`;
-  - the runqueue wait `prio` removes is 81 → 7, 36 → 5 and 22 → 4.5 µs.
-
-  The SLO-load ratios (medians ≥ 1.57, ≥ 1.24, ≥ 1.14) are lower bounds, because `prio` is censored at the top of the grid.
-- **Where requests wait.** The deeper answer is where requests wait (next section): most of a favoured request's remaining wait happens before it becomes a thread, where no policy can act.
-- **Burstable cores: no effect of ordering detected on the IOKernel's core grants, in the runs where the cores were granted** (session `v2b`; 2 guaranteed + 2 burstable cores next to a best-effort batch job). The pre-registered prediction **failed** there.
-  - **Cores:** every policy used the same cores (3.10–3.12 at ρ = 0.7, 3.43–3.45 at 0.8, over healthy runs).
-  - **The batch job's rate relative to fifo,** paired within each repeat at levels where both runs were healthy:
-    - `prio`: 0.955–1.004 (4 paired levels);
-    - `hinted`: 1.000–1.028 (5);
-    - `hinted+rx`: 0.996–1.004 (3).
-
-    None reaches the predicted ≥ 5% drop.
-  - **Post hoc, untested:** grants may simply track the total work, leaving the order no room to matter.
-  - Separately, 12 of 36 runs at ρ ≥ 0.6 collapsed, under every policy (Limitations).
-
-**Q4. A handful of workloads, explained by service times.** The six workloads are ordered by the information they need:
-
-| workload | needs |
+| workload | identical by construction |
 |---|---|
-| W2b | class |
-| W3 | deadline within a class |
-| W2a | size |
-| W4 | size, with wrong hints |
-| W6 | every hint, conflicting |
-| W5 | W2b on 2, 4 and 6 cores |
+| W2b | `prio` = `prio_edf` = `hinted`; `fifo` = `edf` |
+| W3 | `fifo` = `prio`; `prio_edf` = `hinted` = `edf` |
+| W2a, W4 | `fifo` = `prio` = `prio_edf` = `edf` |
+| W6 | `prio_edf` = `hinted` |
 
-W1 measures cost. The queueing explanation is below; it holds only once the measured split is used.
+## Results per workload
+
+For each workload:
+- **The figure** shows each kind's p99 divided by its SLO as the load rises (below 1 meets the SLO; dashed lines are `+rx`), and the SLO-load per configuration.
+- **The first table** is the SLO-load per repeat, with the paired rule's verdict against `fifo` and against the rung below (for `edf`, against `prio_edf`; for a `+rx` configuration, against the same policy without it). Ratios are per repeat.
+- **The other tables** give each kind's p99 and mean latency (µs) at ρ = 0.8 and 0.9, the rate the client sent (req/s), and the share of it answered.
+
+Predictions are from DESIGN-v2.md. The full tables, with the price comparisons, mean waits and time split, are in `results/<workload>/v2/tables.md`; these tables are in `perkind.md` next to them.
+
+**Throughput.** In every run of W2b, W3, W2a, W4, W6 and W5's core-count variants, every request sent was answered and no load level failed. The client sent 98.2–99.7% of the offered rate (the last line of each `perkind.md`). Only W5's burst variant lost requests (below).
+
+### W2b: class only
+
+![W2b](plots/v2-w2b-hol-class-v2.png)
+
+| config | SLO-load (median) | per repeat | worst p99/SLO at top | vs fifo | vs the rung below |
+|---|---|---|---|---|---|
+| fifo | 0.72 | 0.73, 0.72, 0.72 | 3.49 |  |  |
+| fifo+rx | 0.72 | 0.72, 0.72, 0.72 | 3.66 | tie on SLO-load (0.99, 1.00, 1.00) | tie on SLO-load (0.99, 1.00, 1.00) |
+| prio | >=0.90 | >=0.90, >=0.90, >=0.90 | 0.84 | better on SLO-load (1.24, 1.25, 1.25) | better on SLO-load (1.24, 1.25, 1.25) |
+| prio+rx | >=0.90 | >=0.90, >=0.90, >=0.90 | 0.60 | better on SLO-load (1.24, 1.25, 1.25) | better on p99/SLO at top load (0.71, 0.71, 0.71) |
+| prio_edf | >=0.90 | >=0.90, >=0.90, >=0.90 | 0.85 | better on SLO-load (1.24, 1.25, 1.25) | tie on p99/SLO at top load (1.00, 1.01, 1.01) |
+| prio_edf+rx | >=0.90 | >=0.90, >=0.90, >=0.90 | 0.60 | better on SLO-load (1.24, 1.25, 1.25) | better on p99/SLO at top load (0.71, 0.71, 0.71) |
+| hinted | >=0.90 | >=0.90, >=0.90, >=0.90 | 0.84 | better on SLO-load (1.24, 1.25, 1.25) | tie on p99/SLO at top load (1.00, 0.99, 0.99) |
+| hinted+rx | >=0.90 | >=0.90, >=0.90, >=0.90 | 0.60 | better on SLO-load (1.24, 1.25, 1.25) | better on p99/SLO at top load (0.71, 0.71, 0.71) |
+| edf | 0.72 | 0.72, 0.72, 0.72 | 3.37 | tie on SLO-load (0.99, 1.00, 1.00) | worse on SLO-load (0.80, 0.80, 0.80) |
+| edf+rx | 0.72 | 0.72, 0.72, 0.72 | 3.85 | tie on SLO-load (1.00, 1.00, 0.99) | worse on SLO-load (0.80, 0.80, 0.80) |
+
+At ρ = 0.80 (offered 224800 req/s):
+
+| config | sent | answered | short p99 | short mean | long p99 | long mean |
+|---|---|---|---|---|---|---|
+| fifo | 223306 | 100.0% | 147 | 26.2 | 194 | 71.2 |
+| fifo+rx | 223035 | 100.0% | 150 | 26.9 | 197 | 72.0 |
+| prio | 223060 | 100.0% | 70 | 20.1 | 216 | 73.1 |
+| prio+rx | 223005 | 100.0% | 58 | 18.6 | 224 | 75.0 |
+| prio_edf | 222935 | 100.0% | 71 | 20.2 | 224 | 73.6 |
+| prio_edf+rx | 223139 | 100.0% | 58 | 18.7 | 230 | 75.0 |
+| hinted | 223524 | 100.0% | 71 | 20.2 | 229 | 74.2 |
+| hinted+rx | 223325 | 100.0% | 58 | 18.7 | 230 | 75.2 |
+| edf | 222723 | 100.0% | 146 | 26.1 | 193 | 71.1 |
+| edf+rx | 223059 | 100.0% | 149 | 26.7 | 195 | 71.9 |
+
+At ρ = 0.90 (offered 253000 req/s):
+
+| config | sent | answered | short p99 | short mean | long p99 | long mean |
+|---|---|---|---|---|---|---|
+| fifo | 251139 | 100.0% | 349 | 61.6 | 396 | 107.0 |
+| fifo+rx | 250941 | 100.0% | 366 | 65.3 | 413 | 110.5 |
+| prio | 250817 | 100.0% | 84 | 31.8 | 502 | 117.6 |
+| prio+rx | 251416 | 100.0% | 60 | 26.1 | 559 | 129.3 |
+| prio_edf | 251088 | 100.0% | 85 | 32.4 | 551 | 122.2 |
+| prio_edf+rx | 251045 | 100.0% | 60 | 26.0 | 525 | 122.9 |
+| hinted | 251041 | 100.0% | 84 | 31.8 | 501 | 117.8 |
+| hinted+rx | 250855 | 100.0% | 60 | 25.8 | 521 | 121.7 |
+| edf | 251025 | 100.0% | 337 | 60.3 | 385 | 105.3 |
+| edf+rx | 251046 | 100.0% | 385 | 68.0 | 427 | 113.1 |
+
+- `fifo` = `edf` = 0.72. The `prio` family is ≥ 0.90 (tie-break 0.84–0.85, a tie); with `+rx`, 0.60.
+- The price: long requests' p99 at ρ = 0.9 is 18–44% above fifo's under the `prio` family.
+- Prediction: the shape held; fifo's level was missed (0.75–0.85 predicted).
+
+### W3: a deadline within a class
+
+![W3](plots/v2-w3-deadlines-v2.png)
+
+| config | SLO-load (median) | per repeat | worst p99/SLO at top | vs fifo | vs the rung below |
+|---|---|---|---|---|---|
+| fifo | 0.76 | 0.76, 0.76, 0.76 | 2.60 |  |  |
+| fifo+rx | 0.76 | 0.76, 0.76, 0.76 | 2.88 | tie on SLO-load (0.99, 1.00, 1.00) | tie on SLO-load (0.99, 1.00, 1.00) |
+| prio | 0.76 | 0.76, 0.76, 0.76 | 2.66 | tie on SLO-load (1.00, 1.00, 1.00) | tie on SLO-load (1.00, 1.00, 1.00) |
+| prio+rx | 0.76 | 0.76, 0.76, 0.76 | 2.96 | tie on SLO-load (0.99, 1.00, 0.99) | tie on SLO-load (1.00, 0.99, 0.99) |
+| prio_edf | 0.82 | 0.82, 0.82, 0.82 | 1.28 | better on SLO-load (1.08, 1.09, 1.08) | better on SLO-load (1.08, 1.08, 1.08) |
+| prio_edf+rx | >=0.90 | >=0.90, >=0.90, >=0.90 | 0.66 | better on SLO-load (1.18, 1.18, 1.18) | better on SLO-load (1.09, 1.09, 1.09) |
+| hinted | 0.82 | 0.82, 0.82, 0.82 | 1.28 | better on SLO-load (1.08, 1.08, 1.09) | tie on SLO-load (1.00, 1.00, 1.00) |
+| hinted+rx | >=0.90 | >=0.90, >=0.90, >=0.90 | 0.66 | better on SLO-load (1.18, 1.18, 1.18) | better on SLO-load (1.09, 1.09, 1.09) |
+| edf | 0.82 | 0.82, 0.82, 0.82 | 1.28 | better on SLO-load (1.07, 1.08, 1.09) | tie on SLO-load (1.00, 1.00, 1.00) |
+| edf+rx | >=0.90 | >=0.90, >=0.90, >=0.90 | 0.66 | better on SLO-load (1.18, 1.18, 1.18) | better on SLO-load (1.09, 1.09, 1.09) |
+
+At ρ = 0.80 (offered 312700 req/s):
+
+| config | sent | answered | tight p99 | tight mean | loose p99 | loose mean |
+|---|---|---|---|---|---|---|
+| fifo | 310750 | 100.0% | 58 | 20.0 | 57 | 20.0 |
+| fifo+rx | 310095 | 100.0% | 59 | 20.3 | 59 | 20.3 |
+| prio | 310926 | 100.0% | 57 | 20.0 | 57 | 20.0 |
+| prio+rx | 310714 | 100.0% | 59 | 20.3 | 59 | 20.3 |
+| prio_edf | 310578 | 100.0% | 46 | 18.2 | 62 | 20.6 |
+| prio_edf+rx | 310444 | 100.0% | 30 | 16.7 | 70 | 21.2 |
+| hinted | 310797 | 100.0% | 45 | 18.1 | 61 | 20.5 |
+| hinted+rx | 311052 | 100.0% | 30 | 16.8 | 69 | 21.3 |
+| edf | 310871 | 100.0% | 45 | 18.1 | 62 | 20.5 |
+| edf+rx | 310664 | 100.0% | 30 | 16.8 | 69 | 21.2 |
+
+At ρ = 0.90 (offered 351700 req/s):
+
+| config | sent | answered | tight p99 | tight mean | loose p99 | loose mean |
+|---|---|---|---|---|---|---|
+| fifo | 349697 | 100.0% | 130 | 33.5 | 130 | 33.5 |
+| fifo+rx | 349317 | 100.0% | 144 | 35.6 | 143 | 35.5 |
+| prio | 349498 | 100.0% | 133 | 33.5 | 132 | 33.5 |
+| prio+rx | 349876 | 100.0% | 148 | 36.1 | 148 | 36.0 |
+| prio_edf | 348916 | 100.0% | 64 | 25.0 | 155 | 36.0 |
+| prio_edf+rx | 349286 | 100.0% | 33 | 18.5 | 181 | 40.4 |
+| hinted | 349502 | 100.0% | 64 | 24.9 | 147 | 35.5 |
+| hinted+rx | 349324 | 100.0% | 33 | 18.6 | 190 | 41.8 |
+| edf | 349669 | 100.0% | 64 | 25.0 | 148 | 35.5 |
+| edf+rx | 349111 | 100.0% | 33 | 18.5 | 183 | 40.7 |
+
+- `fifo` = `prio` = 0.76. `prio_edf` = `hinted` = `edf` = 0.82, with paired ratios 1.07–1.09 against fifo. With `+rx`, the deadline-aware rules reach ≥ 0.90, and the tight kind's p99 drops 48%.
+- Mean wait is conserved across orders (Kleinrock's law): the request-weighted mean wait is within −0.4% to +2.0% of fifo's at every load (with `+rx`, up to +6.9% of `fifo+rx`'s).
+- Prediction: the shape held; the levels were missed (0.85–0.9 predicted for the deadline rung).
+
+### W2a: size only
+
+![W2a](plots/v2-w2a-hol-service-v2.png)
+
+| config | SLO-load (median) | per repeat | worst p99/SLO at top | vs fifo | vs the rung below |
+|---|---|---|---|---|---|
+| fifo | 0.72 | 0.72, 0.72, 0.72 | 3.48 |  |  |
+| prio | 0.72 | 0.72, 0.73, 0.72 | 3.59 | tie on SLO-load (1.00, 1.00, 1.00) | tie on SLO-load (1.00, 1.00, 1.00) |
+| prio_edf | 0.72 | 0.72, 0.72, 0.72 | 3.58 | tie on SLO-load (1.00, 0.99, 1.00) | tie on SLO-load (1.00, 0.99, 1.00) |
+| hinted | 0.90 | >=0.90, >=0.90, 0.90 | 0.91 | better on SLO-load (1.25, 1.24, 1.24) | better on SLO-load (1.24, 1.25, 1.24) |
+| hinted+rx | >=0.90 | >=0.90, >=0.90, >=0.90 | 0.98 | better on SLO-load (1.25, 1.24, 1.25) | inconclusive on p99/SLO at top load (1.13, 1.08, 0.98) |
+| edf | 0.72 | 0.72, 0.72, 0.72 | 3.47 | tie on SLO-load (1.00, 1.00, 1.00) | tie on SLO-load (1.00, 1.00, 1.00) |
+
+At ρ = 0.80 (offered 224800 req/s):
+
+| config | sent | answered | short p99 | short mean | long p99 | long mean |
+|---|---|---|---|---|---|---|
+| fifo | 223231 | 100.0% | 146 | 26.1 | 193 | 71.2 |
+| prio | 222988 | 100.0% | 141 | 25.7 | 188 | 70.8 |
+| prio_edf | 223695 | 100.0% | 146 | 25.9 | 193 | 71.0 |
+| hinted | 223287 | 100.0% | 71 | 20.3 | 221 | 73.6 |
+| hinted+rx | 222975 | 100.0% | 58 | 18.5 | 230 | 75.0 |
+| edf | 222926 | 100.0% | 148 | 26.4 | 192 | 71.4 |
+
+At ρ = 0.90 (offered 253000 req/s):
+
+| config | sent | answered | short p99 | short mean | long p99 | long mean |
+|---|---|---|---|---|---|---|
+| fifo | 250762 | 100.0% | 348 | 61.0 | 392 | 106.0 |
+| prio | 250717 | 100.0% | 359 | 61.3 | 406 | 106.6 |
+| prio_edf | 250879 | 100.0% | 358 | 62.0 | 402 | 107.0 |
+| hinted | 251273 | 100.0% | 85 | 32.0 | 498 | 118.2 |
+| hinted+rx | 251528 | 100.0% | 60 | 26.0 | 540 | 126.0 |
+| edf | 251128 | 100.0% | 347 | 62.6 | 396 | 107.6 |
+
+- Only `hinted` separates: 0.90 (one repeat just below), against 0.72 for the four rungs that are fifo here.
+- With `+rx`, the scored long kind gets worse (p99 540 vs 498 µs at ρ = 0.9), and `hinted+rx` against `hinted` is inconclusive.
+- Prediction: held.
+
+### W4: wrong sizes
+
+![W4](plots/v2-w4-wrong-hints-v2.png)
+
+| config | SLO-load (median) | per repeat | worst p99/SLO at top | vs fifo | vs the rung below |
+|---|---|---|---|---|---|
+| fifo | 0.72 | 0.72, 0.72, 0.72 | 3.47 |  |  |
+| prio | 0.72 | 0.72, 0.72, 0.72 | 3.67 | tie on SLO-load (1.00, 1.00, 0.99) | tie on SLO-load (1.00, 1.00, 0.99) |
+| prio_edf | 0.72 | 0.72, 0.72, 0.72 | 3.66 | tie on SLO-load (1.00, 1.00, 1.00) | tie on SLO-load (1.00, 1.00, 1.00) |
+| hinted | 0.90 | 0.90, >=0.90, >=0.90 | 0.96 | better on SLO-load (1.25, 1.25, 1.25) | better on SLO-load (1.25, 1.25, 1.25) |
+| hinted+rx | 0.90 | 0.89, >=0.90, 0.90 | 1.03 | better on SLO-load (1.24, 1.25, 1.24) | tie on SLO-load (0.99, 1.00, 0.99) |
+| edf | 0.72 | 0.72, 0.72, 0.72 | 3.64 | tie on SLO-load (1.00, 1.00, 1.00) | tie on SLO-load (1.00, 1.00, 1.00) |
+
+At ρ = 0.80 (offered 224800 req/s):
+
+| config | sent | answered | short p99 | short mean | long p99 | long mean | liar p99 | liar mean |
+|---|---|---|---|---|---|---|---|---|
+| fifo | 223352 | 100.0% | 144 | 26.1 | 188 | 71.0 | 190 | 71.4 |
+| prio | 223099 | 100.0% | 142 | 25.7 | 188 | 70.7 | 193 | 70.7 |
+| prio_edf | 222598 | 100.0% | 147 | 26.2 | 193 | 71.2 | 191 | 71.1 |
+| hinted | 222863 | 100.0% | 75 | 20.7 | 235 | 74.7 | 121 | 65.8 |
+| hinted+rx | 223190 | 100.0% | 62 | 19.2 | 249 | 76.3 | 107 | 64.3 |
+| edf | 223149 | 100.0% | 149 | 26.3 | 194 | 71.5 | 195 | 71.3 |
+
+At ρ = 0.90 (offered 253000 req/s):
+
+| config | sent | answered | short p99 | short mean | long p99 | long mean | liar p99 | liar mean |
+|---|---|---|---|---|---|---|---|---|
+| fifo | 251055 | 100.0% | 347 | 60.8 | 393 | 105.8 | 391 | 106.3 |
+| prio | 251602 | 100.0% | 367 | 64.2 | 414 | 109.6 | 416 | 109.3 |
+| prio_edf | 251355 | 100.0% | 366 | 64.0 | 411 | 109.2 | 418 | 109.0 |
+| hinted | 250949 | 100.0% | 95 | 33.2 | 526 | 119.3 | 141 | 78.3 |
+| hinted+rx | 250946 | 100.0% | 80 | 27.3 | 567 | 128.9 | 125 | 72.5 |
+| edf | 251117 | 100.0% | 364 | 62.8 | 416 | 108.5 | 417 | 108.6 |
+
+- `hinted` stays at 0.90. Short requests' p99 at ρ = 0.9 is 95 µs, against 85 in W2a: most of the gain survives 10% of long requests lying.
+- With `+rx`, the long kind's p99 is 567 vs 526 µs against its 550 µs SLO, and `hinted+rx` crosses at 0.89 in 2 of 3 repeats.
+- Prediction: held.
+
+### W6: every hint given; class and deadline disagree
+
+![W6](plots/v2-w6-mixed-hints-v2.png)
+
+| config | SLO-load (median) | per repeat | worst p99/SLO at top | vs fifo | vs the rung below |
+|---|---|---|---|---|---|
+| fifo | 0.72 | 0.72, 0.72, 0.72 | 3.45 |  |  |
+| fifo+rx | 0.72 | 0.72, 0.72, 0.72 | 3.91 | tie on SLO-load (0.99, 0.99, 0.99) | tie on SLO-load (0.99, 0.99, 0.99) |
+| prio | >=0.90 | >=0.90, >=0.90, >=0.90 | 0.85 | better on SLO-load (1.24, 1.24, 1.24) | better on SLO-load (1.24, 1.24, 1.24) |
+| prio+rx | >=0.90 | >=0.90, >=0.90, >=0.90 | 0.60 | better on SLO-load (1.24, 1.24, 1.24) | better on p99/SLO at top load (0.71, 0.71, 0.71) |
+| prio_edf | >=0.90 | >=0.90, >=0.90, >=0.90 | 0.82 | better on SLO-load (1.24, 1.24, 1.24) | tie on p99/SLO at top load (0.96, 0.96, 0.96) |
+| prio_edf+rx | >=0.90 | >=0.90, >=0.90, >=0.90 | 0.58 | better on SLO-load (1.24, 1.24, 1.24) | better on p99/SLO at top load (0.71, 0.71, 0.71) |
+| hinted | >=0.90 | >=0.90, >=0.90, >=0.90 | 0.82 | better on SLO-load (1.24, 1.24, 1.24) | tie on p99/SLO at top load (1.00, 1.00, 1.00) |
+| hinted+rx | >=0.90 | >=0.90, >=0.90, >=0.90 | 0.58 | better on SLO-load (1.24, 1.24, 1.24) | better on p99/SLO at top load (0.71, 0.71, 0.71) |
+| edf | 0.73 | 0.73, 0.73, 0.73 | 3.33 | tie on SLO-load (1.01, 1.01, 1.01) | worse on SLO-load (0.81, 0.82, 0.81) |
+| edf+rx | 0.73 | 0.73, 0.73, 0.73 | 3.44 | tie on SLO-load (1.00, 1.01, 1.01) | worse on SLO-load (0.81, 0.81, 0.81) |
+
+At ρ = 0.80 (offered 224800 req/s):
+
+| config | sent | answered | tight p99 | tight mean | loose p99 | loose mean | bulk p99 | bulk mean |
+|---|---|---|---|---|---|---|---|---|
+| fifo | 223332 | 100.0% | 145 | 26.2 | 143 | 26.1 | 190 | 71.2 |
+| fifo+rx | 223306 | 100.0% | 151 | 26.7 | 150 | 26.6 | 196 | 71.7 |
+| prio | 223271 | 100.0% | 71 | 20.2 | 71 | 20.3 | 224 | 73.7 |
+| prio+rx | 223065 | 100.0% | 58 | 18.7 | 58 | 18.7 | 231 | 75.3 |
+| prio_edf | 223076 | 100.0% | 69 | 18.8 | 75 | 21.0 | 227 | 74.2 |
+| prio_edf+rx | 223294 | 100.0% | 57 | 16.9 | 62 | 19.4 | 235 | 75.7 |
+| hinted | 223200 | 100.0% | 68 | 18.8 | 75 | 20.9 | 221 | 73.6 |
+| hinted+rx | 223150 | 100.0% | 57 | 16.8 | 62 | 19.3 | 232 | 75.1 |
+| edf | 223045 | 100.0% | 134 | 24.4 | 263 | 33.8 | 180 | 69.5 |
+| edf+rx | 222905 | 100.0% | 139 | 24.3 | 284 | 37.5 | 184 | 69.5 |
+
+At ρ = 0.90 (offered 253000 req/s):
+
+| config | sent | answered | tight p99 | tight mean | loose p99 | loose mean | bulk p99 | bulk mean |
+|---|---|---|---|---|---|---|---|---|
+| fifo | 250787 | 100.0% | 345 | 62.6 | 347 | 62.4 | 391 | 107.5 |
+| fifo+rx | 251152 | 100.0% | 391 | 68.3 | 394 | 68.5 | 437 | 113.6 |
+| prio | 250740 | 100.0% | 85 | 32.4 | 85 | 32.4 | 505 | 119.8 |
+| prio+rx | 251218 | 100.0% | 60 | 26.1 | 60 | 26.2 | 561 | 129.5 |
+| prio_edf | 250871 | 100.0% | 82 | 28.7 | 91 | 33.6 | 508 | 120.3 |
+| prio_edf+rx | 251143 | 100.0% | 58 | 22.3 | 68 | 27.5 | 553 | 128.3 |
+| hinted | 251184 | 100.0% | 82 | 28.6 | 91 | 33.4 | 491 | 117.8 |
+| hinted+rx | 251119 | 100.0% | 58 | 22.3 | 68 | 27.3 | 519 | 124.5 |
+| edf | 250764 | 100.0% | 333 | 56.4 | 539 | 97.6 | 383 | 101.3 |
+| edf+rx | 251022 | 100.0% | 344 | 56.1 | 551 | 109.4 | 392 | 101.2 |
+
+- `prio` = `prio_edf` = `hinted` ≥ 0.90, as predicted; `hinted` = `prio_edf` exactly, a construction check. Bulk work pays: its p99 at ρ = 0.9 is 25–35% above fifo's (30–58% with `+rx`).
+- **`edf` = 0.73, a tie with fifo, failing on both scored kinds** (tight p99 333 µs, loose 539 µs at ρ = 0.9).
+- The prediction (`edf` ≈ 0.85, failing on loose) was **wrong in magnitude and mechanism.** The second amendment gave tight and bulk the same 100 µs deadline, so `edf` serves them in arrival order, and tight waits behind 50 µs bulk jobs. In effect W6 tested "equal deadline offsets reduce EDF to FIFO". It does not show that class must come before deadline: the ladder's class-first order is justified by what the hints mean, not by this measurement.
+
+### W5: core count and burstable cores
+
+**2, 4 and 6 cores:** W2b's traffic under `fifo`, `prio`, `hinted` and `hinted+rx`.
+
+![W5, 2 cores](plots/v2-w5-cores-v2-cores2.png)
+
+![W5, 6 cores](plots/v2-w5-cores-v2-cores6.png)
+
+2 cores:
+
+| config | SLO-load (median) | per repeat | worst p99/SLO at top | vs fifo | vs the rung below |
+|---|---|---|---|---|---|
+| fifo | 0.57 | 0.57, 0.57, 0.58 | 5.77 |  |  |
+| prio | >=0.90 | >=0.90, >=0.90, >=0.90 | 0.89 | better on SLO-load (1.58, 1.57, 1.54) | better on SLO-load (1.58, 1.57, 1.54) |
+| hinted | >=0.90 | >=0.90, >=0.90, >=0.90 | 0.89 | better on SLO-load (1.58, 1.57, 1.54) |  |
+| hinted+rx | >=0.90 | >=0.90, >=0.90, >=0.90 | 0.60 | better on SLO-load (1.58, 1.57, 1.54) | better on p99/SLO at top load (0.67, 0.67, 0.67) |
+
+4 cores:
+
+| config | SLO-load (median) | per repeat | worst p99/SLO at top | vs fifo | vs the rung below |
+|---|---|---|---|---|---|
+| fifo | 0.73 | 0.72, 0.73, 0.73 | 3.60 |  |  |
+| prio | >=0.90 | >=0.90, >=0.90, >=0.90 | 0.84 | better on SLO-load (1.24, 1.24, 1.24) | better on SLO-load (1.24, 1.24, 1.24) |
+| hinted | >=0.90 | >=0.90, >=0.90, >=0.90 | 0.84 | better on SLO-load (1.24, 1.24, 1.24) |  |
+| hinted+rx | >=0.90 | >=0.90, >=0.90, >=0.90 | 0.59 | better on SLO-load (1.24, 1.24, 1.24) | better on p99/SLO at top load (0.70, 0.70, 0.70) |
+
+6 cores:
+
+| config | SLO-load (median) | per repeat | worst p99/SLO at top | vs fifo | vs the rung below |
+|---|---|---|---|---|---|
+| fifo | 0.79 | 0.79, 0.79, 0.78 | 2.58 |  |  |
+| prio | >=0.90 | >=0.90, >=0.90, >=0.90 | 0.84 | better on SLO-load (1.14, 1.14, 1.15) | better on SLO-load (1.14, 1.14, 1.15) |
+| hinted | >=0.90 | >=0.90, >=0.90, >=0.90 | 0.84 | better on SLO-load (1.14, 1.14, 1.15) |  |
+| hinted+rx | >=0.90 | >=0.90, >=0.90, >=0.90 | 0.60 | better on SLO-load (1.14, 1.14, 1.15) | better on p99/SLO at top load (0.70, 0.71, 0.71) |
+
+- **Ordering's gain shrinks as more cores pool the queue.** At ρ = 0.9, fifo's short-request p99/SLO is 5.77, 3.60 and 2.58 on 2, 4 and 6 cores, against 0.89, 0.84 and 0.84 for `prio`. The runqueue wait `prio` removes is 81 → 7, 36 → 5 and 22 → 4.5 µs. The SLO-load ratios (medians ≥ 1.57, ≥ 1.24, ≥ 1.14) are lower bounds, because `prio` is censored at the top of the grid.
+- **Caladan balances load at two levels, and both were measured per request.** At ρ = 0.9, idle cores steal the *packet processing* of 10%, 25% and 34% of requests on 2, 4 and 6 cores, and steal the *threads* of 9%, 15% and 19% under fifo. Stealing is higher at light load: 44% of packets at ρ = 0.5 in W2b. The per-variant tables, with the time split, are `results/w5-cores/v2/tables-cores*.md` and `perkind-cores*.md`.
+
+**Burstable cores:** 2 guaranteed and 2 burstable cores next to a best-effort batch job (the rerun, session `v2b`, with a fresh server per level). The pre-registered prediction: at ρ ≥ 0.6, the batch job's work rate is at least 5% lower under `prio` and `hinted` than under `fifo`.
+
+![W5 burst, rerun](plots/v2-w5-cores-v2b-burst.png)
+
+- **No effect of ordering on the IOKernel's core grants was detected, in the runs where the cores were granted. The prediction failed.** Every policy used the same cores (3.10–3.12 at ρ = 0.7 and 3.43–3.45 at 0.8, over healthy runs). Paired within each repeat at loads where both runs were healthy, the batch job's rate relative to fifo was 0.955–1.004 for `prio` (4 pairs), 1.000–1.028 for `hinted` (5) and 0.996–1.004 for `hinted+rx` (3). None reaches the predicted 5% drop.
+- **Post hoc, untested:** grants may simply track the total work, leaving the order no room to matter.
+- Separately, 12 of the 36 runs at ρ ≥ 0.6 collapsed, under every policy, losing up to 40% of requests ([Limitations](#limitations); every collapsed run is listed in [results/numbers-v2.md](results/numbers-v2.md)).
+
+## Overhead
+
+Measured three ways.
+
+**1. The pick itself (microbenchmark).** [pickbench](pickbench/pickbench.c) compiles the policies unchanged and times one pick (the choice, plus closing the gap in the ring) on random hints, by runqueue depth, with the threads in cache, or flushed ("cold"). Median cycles per pick ([pickbench/results-v2-hp070.csv](pickbench/results-v2-hp070.csv)):
+
+| policy | depth 2 | depth 4 | depth 8 | depth 16 | depth 32 | depth 32, cold |
+|---|---|---|---|---|---|---|
+| `fifo` | 16 | 16 | 16 | 16 | 16 | 8 |
+| `prio` | 68 | 80 | 104 | 180 | 288 | 832 |
+| `prio_edf` | 72 | 84 | 124 | 244 | 436 | 908 |
+| `hinted` | 68 | 84 | 124 | 244 | 428 | 900 |
+| `edf` | 72 | 84 | 128 | 252 | 456 | 936 |
+
+![pickbench](plots/pickbench.png)
+
+The pre-registered "all key policies within 15% of each other at every depth" **failed** for `prio`, which costs less than the others in cache at depths 8 to 32 (288 against 428–456 cycles at depth 32). A likely reason, not tested: `prio`'s 2-bit class gives fewer distinct key values, so its "new minimum" branch is easier to predict.
+
+**2. In real runs** (W2b, session `v2cost`, per-pick counters on): 52–68 cycles per policy call for every key policy at ρ = 0.8–0.9, and 38–68 over all loads. That includes timing the call: `fifo`, whose choice is immediate, measures 28–30. The policy uses at most 0.11% of the server's CPU, and a pick sees 1.3–2.9 threads on average at ρ = 0.8–0.9 ([numbers](results/numbers-v2.md)).
+
+**3. Capacity at saturation (W1, a deliberate worst case).** 1 µs requests on 2 cores, and every thread carries identical hints, so every pick scans the whole ring (32 deep at saturation). The capacity knee is the highest offered load at which every repeat has zero drops and p99 ≤ 70 µs. Each level runs on a fresh server for 10 s. The search uses a 40 k grid, then a 10 k grid inside each configuration's bracket, 2 repeats each. "Contiguous" is the highest load below which every tested load passed ([knee.md](results/w1-overhead/v2/knee.md)).
+
+| configuration | knee | vs `fifo` | contiguous |
+|---|---|---|---|
+| `stock` | 1.30 M | +4.0% | 1.30 M |
+| `fifo` | 1.25 M | +0.0% | 1.25 M |
+| `prio` | 1.22 M | -2.4% | 1.22 M |
+| `prio_edf` | 1.21 M | -3.2% | 1.18 M |
+| `hinted` | 1.19 M | -4.8% | 1.19 M |
+| `hinted+rx` | 1.16 M | -7.2% | 1.16 M |
+| `edf` | 1.21 M | -3.2% | 1.21 M |
+
+Against the pre-registered predictions:
+- **`stock` above `fifo` by more than one 10 k step:** holds. Carrying hints costs 4% here: the classifier on every packet, and the hint fields.
+- **Each key policy within 5% of `fifo`:** holds by the pre-registered rule, at the margin, and not robustly. `hinted` is at −4.8%, one step from the bound; `prio_edf`'s contiguous knee is 1.18 M (−5.6%); each level ran only twice.
+- **`hinted+rx` has the lowest knee:** holds. `+rx` costs a further 2.5% (1.16 M against `hinted`'s 1.19 M).
+- **The four key policies within one 10 k step of each other:** **fails.** They span three steps (1.19–1.22 M, 2.5%), with `hinted` lowest. One step is about the run-to-run noise here: `prio_edf` passes 1.20 M and 1.21 M in both repeats, but 1.19 M in only one.
+
+Below saturation, the policy's cost does not show in latency (item 2).
 
 ## Where a request's time goes
 
-Client and server share one node's TSC, so every request's latency splits into parts. The parts agree with the client's own latency to within 0.5 µs on average, which is its µs truncation.
-
-There are rare outliers of about 180 µs. Repeats of the same cell with and without one agree within run-to-run spread; for example, W2b `hinted+rx`'s slowest-1% send → enqueue is 44.5 µs with an outlier against 45.1 and 45.1 without. So the tail numbers below stand.
+Client and server share one node's clock, so every request's latency splits into parts: client lag; *send → enqueue* (delivery, and waiting in the receiving core's RX queue until the packet becomes a thread); the runqueue; the handler; and the reply path. The parts agree with the client's own latency to within 0.5 µs on average, its µs truncation. Rare outliers of about 180 µs exist. Repeats of the same cell with and without one agree within run-to-run spread (for example, W2b `hinted+rx`'s slowest-1% send → enqueue is 44.5 µs with an outlier, against 45.1 and 45.1 without), so the tail numbers stand.
 
 ![W2b at rho 0.9](plots/v2-w2b-hol-class-v2-split.png)
 
 **Short requests in W2b at ρ = 0.9:**
 - **fifo:** the tail is head-of-line blocking in the runqueue. The slowest 1% wait 420 µs there.
-- **Class-aware ordering removes that almost entirely:** 8 µs. The tail moves to *send → enqueue*, 78 µs. That is the time between the client sending and the server queueing the handler thread: delivery plus waiting in the receiving core's RX queue.
+- **Class-aware ordering removes that almost entirely:** 8 µs. The tail moves to send → enqueue: 78 µs.
 - **The rest of the path is flat with load:** the reply path stays at 2.1 µs from ρ = 0.5 to 0.9, and the client lag at −4 µs.
 - **send → enqueue grows** from 3 µs to 20 µs (mean), identically under every policy without `+rx`.
 - **In the slowest 1%,** only 1.3% of these packets were stolen (27% overall): they waited on their own core's RX queue behind a long handler.
 
-**`+rx` moves that waiting into the runqueue.** There a policy can order it: the slowest 1% falls from 78 to 45 µs, and p99 from 84 to 60 µs.
+**`+rx` moves that waiting into the runqueue,** where a policy can order it: the slowest 1% falls from 78 to 45 µs, and p99 from 84 to 60 µs.
 
 ![W3 at rho 0.9](plots/v2-w3-deadlines-v2-split.png)
 
-**The `+rx` interaction.** Pre-registered: hint-aware policies gain 20–45%, and fifo stays within ±10%. The falsifier fired in part. The pattern, **post hoc**:
-- **A kind gains only if its policy ranks it above the work it now overtakes.** At ρ = 0.9 that is 15 kind–policy cells, lower in every repeat: W2b's and W2a's short kind and W6's tight kind by 29%, W6's loose kind by 25–29%, W4's short and lying kinds by 11–18%, and W3's tight kind under deadline-aware rules by 48%, above the pre-registered 20–45% range. The scored worst p99/SLO falls 29% (paired ratio 0.71 in every repeat) on W2b and W6.
+**The `+rx` interaction.** Pre-registered: hint-aware policies gain 20–45%, and fifo stays within ±10%. The falsifier fired in part. The pattern, **post hoc** ([numbers](results/numbers-v2.md)):
+- **A kind gains only if its policy ranks it above the work it now overtakes.** At ρ = 0.9, 15 kind–policy cells are lower in every repeat: W2b's and W2a's short kind and W6's tight kind by 29%, W6's loose kind by 25–29%, W4's short and lying kinds by 11–18%, and W3's tight kind under deadline-aware rules by 48%, above the pre-registered 20–45% range.
 - **No other kind gains.** Of the other 25 cells, 13 are worse in every repeat, by 5–46%, and 12 are ties or inconclusive (−10% to +24%). The worse ones include every kind under orders whose hint carries no information in that workload: `prio` on W3, `edf` on W2b, and fifo, which rose up to +20% on W3 and +14% on W6, violating the pre-registered ±10%.
 
 ## The queueing explanation
 
-**Pre-registered check: failed.** Mean waits were predicted with textbook formulas: pooled M/G/k (Allen–Cunneen) and per-core M/G/1, with Cobham's priority split. Measured as growth over ρ = 0.5, net of handler time, the check passes in only 40 of 180 cells:
+**Pre-registered check: failed.** Mean waits were predicted with textbook formulas ([lib/queueing.py](lib/queueing.py)): pooled M/G/k (Allen–Cunneen) and per-core M/G/1, with Cobham's priority split. Measured as growth over ρ = 0.5, net of handler time, the check passes in only 40 of 180 cells ([numbers](results/numbers-v2.md)):
 - the fifo-like cells measure 1.25–1.99× the pooled prediction (W3's `fifo` and `prio` 1.68–1.99×, the others 1.25–1.55×); 3 of them pass (W4 `prio` at ρ = 0.8, at 1.25×);
 - the favoured kinds are above even the per-core bound (W2b short under `prio` at 0.9: 21.6 µs vs 4.0–12), except four W6 `edf` cells (tight and bulk at ρ = 0.8 and 0.85), which land inside the bracket;
-- 33 of the 36 deferred cells land inside the bracket ([numbers](results/numbers-v2.md)).
+- 33 of the 36 deferred cells land inside the bracket.
 
-**Pre-registered secondary check: holds** ([stages.py](stages.py), [table](results/stages-v2.md)). The busy fraction includes packet processing, so it exceeds ρ: 0.838, 0.885 and 0.932 at ρ = 0.8, 0.85 and 0.9 in W2b. At the measured busy fraction, the pooled prediction for fifo is within −1% to +10% of the measured growth in all 15 fifo cells (five workloads, ρ = 0.8–0.9). At the nominal ρ it is 22–50% short. The quantitative SLO-load misses come from the same gap, and are reported as one finding:
-- fifo-like rungs: 0.72–0.76, predicted 0.75–0.85;
-- W3's deadline rung: 0.82, predicted 0.85–0.9.
+**Pre-registered secondary check: holds** ([stages.py](stages.py), [table](results/stages-v2.md)). The busy fraction includes packet processing, so it exceeds ρ: 0.838, 0.885 and 0.932 at ρ = 0.8, 0.85 and 0.9 in W2b. At the measured busy fraction, the pooled prediction for fifo is within −1% to +10% of the measured growth in all 15 fifo cells (five workloads, ρ = 0.8–0.9). At the nominal ρ it is 22–50% short. The quantitative SLO-load misses come from the same gap, and are reported as one finding: fifo-like rungs 0.72–0.76 (predicted 0.75–0.85), and W3's deadline rung 0.82 (predicted 0.85–0.9).
 
 **Post hoc: two stages.** A request waits first in a FIFO stage every policy shares (send → enqueue), then in the runqueue, which the policy orders.
 
@@ -139,131 +456,66 @@ There are rare outliers of about 180 µs. Repeats of the same cell with and with
 | W6 loose | 6.1 µs | 4.6–13 |
 | W6 tight | 1.4 µs | 3.2–8 (below) |
 
-- **The first stage, held-out test** ([`heldout.py`](heldout.py)). Two forms were tried, both fitted on W2b only and both reported, so the better one's error is optimistic: linear in the per-core residual work R = ρ·E[S²]/2E[S], and the Pollaczek–Khinchine shape R/(1−ρ).
+- **The first stage, held-out test** ([heldout.py](heldout.py), [table](results/heldout-v2.md)). Two forms were tried, both fitted on W2b only and both reported, so the better one's error is optimistic: linear in the per-core residual work R = ρ·E[S²]/2E[S], and the Pollaczek–Khinchine shape R/(1−ρ).
   - **The form is tested only on W3,** the one held-out workload with another service mix. The P-K form transfers there only at light load: +4% at ρ = 0.5, then −28% to −38% at ρ ≥ 0.8. The linear form fails outright.
-  - **Policy-independence holds.** W2a, W4 and W6 share W2b's cores and service mix, so the direct test is W2b's own measurement. They match it within a median 0.6% (−1.7% to +0.6%) at every load: the stage does not depend on policy ([table](results/heldout-v2.md)).
-  - **Core count matters.** On 2 cores the stage is 29–97% above W2b's (4 cores), on 6 cores 16–30% below: it is not independent of core count. That packet stealing pools it is a post-hoc guess, and untested.
-
-## Workload by workload
-
-Predictions are from DESIGN-v2.md; full tables are in `results/<workload>/v2/tables.md`.
-
-**W2b, class only** (short 5 µs HIGH, long 50 µs NORMAL).
-- fifo = `edf` = 0.72. The `prio` family is ≥ 0.9 (tie-break 0.84–0.85, a tie); `+rx` gives 0.60.
-- Predicted: shape right; fifo's level missed (0.75–0.85 predicted).
-
-**W3, a deadline within a class** (10 µs, 50 µs vs 500 µs deadlines, all HIGH).
-- fifo = `prio` = 0.76. `prio_edf` = `hinted` = `edf` = 0.82, with paired ratios 1.07–1.09 in every repeat.
-- With `+rx`, the deadline-aware rules reach ≥ 0.9. The tight kind's p99 drops 48%.
-- Mean wait is conserved across orders (Kleinrock): the request-weighted mean wait is within −0.4% to +2.0% of fifo's at every load (with `+rx`, up to +6.9% of `fifo+rx`'s).
-- Predicted: shape right; levels missed (0.85–0.9 predicted for the rung).
-
-**W2a, size only** (5 µs vs 50 µs, no class, no deadline).
-- Only `hinted` separates: 0.90 (one repeat just below 0.9), against 0.72 for the four rungs that are fifo here.
-- As predicted.
-
-**W4, wrong sizes** (W2a with 10% of long requests claiming 5 µs).
-- `hinted` stays at 0.90. Short-request p99 at 0.9 is 95 µs against 85 in W2a, keeping most of the gain.
-- As predicted.
-- **With `+rx`,** the scored long kind gets worse in both W2a and W4: 540 vs 498 µs, and 567 vs 526 µs against its 550 µs SLO. On W2a, `hinted+rx` vs `hinted` is inconclusive. On W4, `hinted+rx` crosses at 0.89 in 2 of 3 repeats.
-
-**W6, every hint given; class and deadline disagree** (tight 5 µs HIGH due 100; loose 5 µs HIGH due 300; bulk 50 µs NORMAL due 100).
-- `prio` = `prio_edf` = `hinted` ≥ 0.9, as predicted. `hinted` = `prio_edf` exactly, a construction check.
-- **`edf` = 0.73: a tie with fifo, failing on both scored kinds** (tight p99 333 µs, loose 539 µs at 0.9).
-- The prediction (≈ 0.85, failing on loose) was **wrong in magnitude and mechanism.** The second amendment's own parameters gave tight and bulk the same 100 µs offset, so EDF serves them first-come-first-served and tight waits behind 50 µs bulk jobs. In effect W6 tested "equal deadline offsets reduce EDF to FIFO".
-- **What is not shown:** that class must come before deadline. The foil failed for another reason. The ladder's class-first order is justified by what the hints mean, not by this measurement.
-
-**W5, cores.**
-- **2, 4 and 6 cores:** above, under Q2.
-- **Burstable cores:** see Limitations.
-
-## Cost (W1)
-
-**The workload is a deliberate worst case:**
-- 1 µs requests on 2 cores;
-- every thread carries identical hints, so every pick scans the whole ring, 32 deep at saturation.
-
-**The capacity knee** is the highest offered load at which every repeat has zero drops and p99 ≤ 70 µs. Each level runs on a fresh server for 10 s. The search uses a 40 k grid, then a 10 k second stage inside each bracket, 2 repeats each ([knee.md](results/w1-overhead/v2/knee.md)).
-
-| configuration | knee | vs `fifo` |
-|---|---|---|
-| `stock` (hints compiled out) | 1.30 M req/s | +4.0% |
-| `fifo` | 1.25 M | – |
-| `prio` | 1.22 M | −2.4% |
-| `prio_edf` | 1.21 M | −3.2% |
-| `edf` | 1.21 M | −3.2% |
-| `hinted` | 1.19 M | −4.8% |
-| `hinted+rx` | 1.16 M | −7.2% |
-
-**Against the pre-registered predictions:**
-- **`stock` above `fifo` by more than one step:** holds. Carrying hints costs 4% here: the classifier on every packet, and the hint fields.
-- **Each key policy within 5% of `fifo`:** holds by the pre-registered rule, at the margin; it is not robust to one step.
-  - `hinted` is at −4.8%, one step from the bound.
-  - `prio_edf`'s contiguous knee is 1.18 M (−5.6%).
-  - Each level was run only twice.
-- **`hinted+rx` has the lowest knee:** holds.
-- **The four key policies within one 10 k step of each other:** **fails.** They span three steps (1.19–1.22 M, 2.5%), with `hinted` lowest. One step is about the run-to-run noise here (`prio_edf` passes 1.20 M and 1.21 M in both repeats but 1.19 M in only one).
-
-In v1, `hinted` cost 7.1% of collapsed goodput, about twice a single rule. Below saturation the policy's cost is invisible (Q1, item 2).
+  - **Policy-independence holds.** W2a, W4 and W6 share W2b's cores and service mix, so the direct test is W2b's own measurement. They match it within a median 0.6% (−1.7% to +0.6%) at every load: the stage does not depend on policy.
+  - **Core count matters.** On 2 cores the stage is 29–97% above W2b's (4 cores), and on 6 cores 16–30% below. That packet stealing pools it is a post-hoc guess, and untested.
 
 ## Noise and the decision rule
 
-- **The decision rule.** A difference counts only if all three paired ratios lie beyond ±5% on the same side. A tie needs all three within ±5%; anything else is inconclusive. At the top of the grid, configurations are compared by the worst scored p99/SLO at ρ = 0.9.
-- **A/A tests.** The configurations identical by construction were compared on every kind's p99 at ρ = 0.8–0.9, pair by pair:
-  - **Medians** differ by 0–4.8% on scored kinds, except one pair at 8.4% (W4's fifo-like rungs at 0.9), and by up to 10% on price kinds.
+- **The decision rule** is stated in [How to read this report](#how-to-read-this-report).
+- **A/A tests.** The configurations identical by construction were compared on every kind's p99 at ρ = 0.8, 0.85 and 0.9, pair by pair ([numbers](results/numbers-v2.md); the spread of medians is printed by `./v2.py --scorecard v2`):
+  - **Medians** differ by 0–4.8% on scored kinds at ρ = 0.8 and 0.9, except one group at 8.4% (W4's fifo-like rungs at 0.9), and by up to 10% on price kinds.
   - **Per repeat,** paired ratios range 0.80–1.11 at ρ = 0.9 (widest in W4's fifo-like cells near saturation).
   - **The rule held up:** because it needs all three repeats beyond ±5% on the same side, it called none of the 147 A/A comparisons different (86 ties, 61 inconclusive).
   - **Consequence:** price differences *between* hint-aware configurations are within this noise, so only differences against fifo are reported.
-
-## What v1 got wrong, now corrected
-
-1. **`hinted` "never worse than the best single rule"** held by construction, not measurement.
-   - In v2 the ties are labelled as construction checks.
-   - The single rules (`sjf`, which was the same algorithm as `prio` under per-kind hints, and `edf`) are replaced by a ladder plus one foil.
-2. **"`hinted` beats every rule on W6"** switched metrics. v1's W6 tied `edf` on deadline misses.
-3. **W1's "capacity" was goodput after collapse.** v2 uses a knee search.
-4. **The cost of `hinted`** was 2× a single rule. v2 packs the hints into a sort key, so all policies compare one word.
-5. **The W5-quantum explanation was wrong:** `thread_yield()` does process packets.
-6. **The "before the thread exists" part was an inferred residual.** v2 measures it per request.
-7. **The pooled predictions were written after the v1 runs.** v2's predictions were committed first.
-8. **The clock floated** (schedutil governor, turbo). v2 pins it.
+- **Predictions were committed before the runs** they predict, and the identical-by-construction cells are reported as construction checks, never as wins.
 
 ## Limitations
 
-- **One node.** Server and client share it through the IOKernel's loopback, with no directpath. Absolute latencies include that path. Comparisons are within identical conditions.
+- **One node.** Server and client share it through the IOKernel's loopback, with no directpath. Absolute latencies include that path; comparisons are within identical conditions.
 - **Synthetic CPU-only handlers** with constant service times per kind. Hints are set per request kind by a classifier.
 - **ρ omits packet processing.** The busy fraction runs about 0.03–0.06 above ρ.
 - **Rare timing outliers.** In 306 of 2232 (configuration, load, kind, repeat) cells of W2a–W6 and W5's core-count variants, at least one request's timestamps disagree with the client's own measurement by more than 5 µs (up to 246 µs). They barely move the means, but can enter the slowest-1% subsets.
 - **send → enqueue mixes delivery and RX-queue wait.** There is no IOKernel arrival stamp. Delivery is attributed from the flat reply path and the light-load value.
+- **Stealing is not hint-aware.** An idle core steals threads and packets in arrival order; hint-aware stealing is not tested here.
+- **The smoke run.** A one-repeat harness check of `fifo` and `hinted+rx` on W2b ran between the first and second design amendments (data committed in 699fc28). It is not used in any result.
 - **W5 burst (2 guaranteed + 2 burstable cores, a best-effort batch job).**
-  - **First runs (session `v2`):** one server instance swept all six levels.
-    - Many levels collapsed (19 of 36 runs at ρ ≥ 0.6). In two of them the server stayed at exactly 2.0 cores with zero parks; the others ran at 2.0–3.2 cores.
-    - Collapsed = a failed level, unanswered requests (infinite p99), or p99 > 100 ms. At ρ = 0.6–0.8 that was fifo 3/9, `prio` 7/9, `hinted` 3/9 and `hinted+rx` 6/9 levels. An earlier count of 5/9 for `prio` used an unstated definition.
-    - Collapses were not monotone in load, and the batch job's rate was lost to a harness bug.
-  - **Diagnostic (session `diag`):** fifo at ρ = 0.7, a fresh server for each of 6 runs, IOKernel statistics on. **All 6 were healthy:** 3.1 cores, about 55 k batch-job preemptions per run, batch job at about 1.70 M units/s.
-  - From that diagnostic I concluded, in the third amendment, that the collapses came from state carried over between levels. **The rerun refuted that.**
-  - **The rerun (session `v2b`):** a fresh server per level, prediction unchanged. Collapses still occurred at random levels from ρ = 0.6 up: fifo 3/9, `prio` 3/9, `hinted` 2/9 and `hinted+rx` 4/9, 12 of 36 runs.
-    - In 9 of the 12, the server ran at 2.0–2.6 cores while the batch job ran at 1.81–1.83 M units/s, faster than at the lowest load (1.78–1.79 M): the IOKernel did not reclaim the burstable cores. In the other 3, the server had 2.5–3.2 cores and the batch job 1.63–1.69 M.
-    - The diagnostic's 6/6 healthy runs happened to fall at a level that was also healthy in all 3 rerun repeats.
+  - **First runs (session `v2`):** one server instance swept all six levels. Many levels collapsed: 19 of 36 runs at ρ ≥ 0.6 (fifo 3/9, `prio` 7/9, `hinted` 3/9, `hinted+rx` 6/9). Collapsed means a failed level, unanswered requests (infinite p99), or p99 > 100 ms. In two of them the server stayed at exactly 2.0 cores with zero parks; the others ran at 2.0–3.2 cores. Collapses were not monotone in load, and the batch job's rate was lost to a harness bug.
+  - **Diagnostic (session `diag`):** fifo at ρ = 0.7, a fresh server for each of 6 runs, IOKernel statistics on. All 6 were healthy: 3.1 cores, about 55 k batch-job preemptions per run, and the batch job at about 1.70 M units/s.
+  - From that diagnostic, the third amendment concluded that the collapses came from state carried over between levels. **The rerun refuted that.**
+  - **The rerun (session `v2b`):** a fresh server per level, prediction unchanged. Collapses still occurred at random levels from ρ = 0.6 up: fifo 3/9, `prio` 3/9, `hinted` 2/9 and `hinted+rx` 4/9, 12 of 36 runs. In 9 of the 12, the server ran at 2.0–2.6 cores while the batch job ran at 1.81–1.83 M units/s, faster than at the lowest load (1.78–1.79 M): the IOKernel did not reclaim the burstable cores. In the other 3, the server had 2.5–3.2 cores and the batch job 1.63–1.69 M. The diagnostic's 6 healthy runs happened to fall at a level that was healthy in all 3 rerun repeats of fifo.
   - **Why the IOKernel sometimes fails to reclaim cores** from a best-effort job here (one node, loopback, `noht`) is not diagnosed. It occurs under every policy.
   - **The pre-registered question was answered from the healthy runs:** no policy effect on cores granted (within 0.06 cores at a load) or on the batch job's rate (paired ratios −4.5% to +2.8%).
-- **Hint-aware stealing** (v1) was tested only with `prio` and the stock packet order, not with `+rx`.
-- **Runtime changes merged after the measurements** (review fixes from #2 and #4). The runs used commits 699fc28, de795fb and 87114c2, whose runtime, IOKernel and loadgen code are identical (last changed in 1d015ce). Their expected effect on these runs is nil or tiny, but they have not been re-measured:
+- **Runtime changes merged after the measurements:** review fixes to the hints API and scheduler, merged into this branch. The runs used commits 699fc28, de795fb and 87114c2, whose runtime, IOKernel and loadgen code are identical (last changed in 1d015ce). The later changes' expected effect on these runs is nil or tiny, but they have not been re-measured:
   - **Plain-FIFO gate.** A runqueue stays FIFO until a thread gets a class or a policy is set. Every configuration here sets `runtime_sched_policy`, so the gate is open from startup. Each pop with two or more threads queued now reads one more flag.
   - **Runtime service threads run as HIGH.** These are TCP, RCU, ARP and the stats responder. In these UDP-only runs they are rarely runnable. The stats responder answers once per load step.
-  - **Counters.** `pick_high` and `wait_cycles_high` no longer include those service threads. A new `sched_active` stat is reported. No v2 table uses either.
-  - **Loadgen.** `ClientDeadlineMet` compares exact latencies instead of whole microseconds. No v2 table uses it: the v2 metrics are latency-based. A segment's "flat reply path" term now uses the exact latency too.
+  - **Counters.** `pick_high` and `wait_cycles_high` no longer include those service threads. A new `sched_active` stat is reported. No table here uses either.
+  - **Loadgen.** `ClientDeadlineMet` compares exact latencies instead of whole microseconds. No table here uses it: the metrics are latency-based. A segment's "flat reply path" term now uses the exact latency too.
+  - **Tidy-ups without behaviour change:** the sort key's setter, comments, `runtime_sched_softirq_first` now rejecting values other than 0 and 1, and named constants in loadgen.
 
 ## Reproducing
 
+The analysis, from the committed data (Python 3 with matplotlib):
+
 ```
 cd study
-cp nodes.json.example nodes.json                     # fill in the node
-./run.py workloads/w2b-hol-class.json --session mine # all ladder configurations, 3 repeats
-./v2.py w2b-hol-class mine                           # tables.md and plots
-./v2.py --split short w2b-hol-class mine             # the time-split figure
-./v2.py --scorecard mine                             # the ladder scorecard and A/A noise
-./v2.py --knee w1-overhead mine                      # W1 capacity
-./heldout.py mine                                    # held-out test of the two-stage model
-cc -O2 -o pickbench/policytest pickbench/policytest.c && pickbench/policytest
+./v2.py w2b-hol-class v2                  # tables.md, perkind.md, plots/v2-w2b-hol-class-v2.png
+./v2.py w5-cores v2 --variant cores2      # likewise for a W5 variant (cores4, cores6, burst)
+./v2.py w5-cores v2b --variant burst      # the burst rerun
+./v2.py --split short w2b-hol-class v2    # the time-split figure (also: --split tight w3-deadlines v2)
+./v2.py --scorecard v2                    # the scorecard, then the A/A spread of medians
+./v2.py --knee w1-overhead v2             # W1 capacity
+./v2.py --numbers v2                      # results/numbers-v2.md
+./stages.py v2                            # results/stages-v2.md
+./heldout.py v2                           # results/heldout-v2.md
+pickbench/plot.py                         # plots/pickbench.png
+cc -O2 -Wall -o /tmp/policytest pickbench/policytest.c && /tmp/policytest
+```
+
+New runs need a node set up for Caladan and a `nodes.json` (from [nodes.json.example](nodes.json.example)). [README.md](README.md) describes the harness, the sessions and the W1 two-stage knee search.
+
+```
+./run.py workloads/w2b-hol-class.json --session mine   # every configuration, 3 repeats
+./v2.py w2b-hol-class mine
 ```
