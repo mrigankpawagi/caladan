@@ -16,7 +16,9 @@ workload's load levels from low to high, and tears everything down.
 
 A configuration is a policy name (fifo, prio, prio_edf, hinted, edf), with
 "+rx" for runtime_sched_softirq_first, or "stock": fifo on a second build
-with CONFIG_THREAD_HINTS=n.
+with CONFIG_THREAD_HINTS=n. Both builds set CONFIG_SCHED_TRACE=y, which the
+per-request time split (segments.csv) needs; the measured commits made the
+same stores unconditionally.
 
 Results go to results/<workload>/<session>/: summary.csv (one row per run,
 level and group), counters.csv (server counters per run and level),
@@ -95,14 +97,15 @@ def runtime_config(ip, cfg, kthreads, policy=None, stats=False, guaranteed=None,
 
 
 def ensure_build(cfg, server, client, sha):
-    """Builds `sha` with hints on the server and copies loadgen to the
-    client, unless already done."""
+    """Builds `sha` with hints and tracing on the server and copies loadgen
+    to the client, unless already done."""
     repo, want = cfg["repo"], "%s hints" % sha
     if server.run("cat %s/.study_build 2>/dev/null" % repo, check=False).strip() != want:
         log("building %s (hints) on server" % sha[:10])
         server.run(
             "set -e; cd %s; git fetch -q origin; git checkout -q -f --detach %s; "
             "sed -i 's/^CONFIG_THREAD_HINTS=.*/CONFIG_THREAD_HINTS=y/' build/config; "
+            "sed -i 's/^CONFIG_SCHED_TRACE=.*/CONFIG_SCHED_TRACE=y/' build/config; "
             "make clean > /dev/null 2>&1; make -j20 > /tmp/study_make.log 2>&1; "
             "make -C bindings/cc -j20 > /tmp/study_make_cc.log 2>&1; "
             "make -C apps/netbench -j20 stress > /tmp/study_make_nb.log 2>&1; "
@@ -133,6 +136,7 @@ def ensure_stock_build(cfg, server, sha):
         "git remote set-url origin $(git -C %s remote get-url origin); git fetch -q origin; "
         "git checkout -q -f --detach %s; "
         "sed -i 's/^CONFIG_THREAD_HINTS=.*/CONFIG_THREAD_HINTS=n/' build/config; "
+        "sed -i 's/^CONFIG_SCHED_TRACE=.*/CONFIG_SCHED_TRACE=y/' build/config; "
         "[ -d deps/pcm/build ] || (cp -r %s/deps %s/ && cp -r %s/rdma-core %s/ && "
         "cp -r %s/dpdk %s/); "
         "make clean > /dev/null 2>&1; make -j20 > /tmp/study_make_stock.log 2>&1; "

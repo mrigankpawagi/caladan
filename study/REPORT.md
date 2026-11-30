@@ -76,7 +76,7 @@ Each thread's hints are packed once, when they are set, into a 64-bit sort key: 
 | `edf` (foil) | deadline | earliest deadline, ignoring class |
 | `+rx` | added to a policy | `runtime_sched_softirq_first 1`: before each pick, turn the packets that have arrived into threads, so the policy sees new requests and their hints. By default a core processes its packets only when its runqueue is empty, a 50 µs watchdog fires, a thread yields, or an idle core steals the work. |
 
-`edf` is a foil: it shows what happens when deadlines are trusted over class. Every policy except `fifo` runs the runtime's own packet and timer threads first. [pickbench/policytest.c](pickbench/policytest.c) checks each policy against a direct comparison of the hint fields.
+`edf` is a foil: it shows what happens when deadlines are trusted over class. Every policy except `fifo` runs the runtime's own packet and timer threads first. [tests/unit/sched_policy.c](../tests/unit/sched_policy.c) (`make check-sched-policy` at the repository root) checks each policy against a direct comparison of the hint fields.
 
 In each workload, some rungs are identical by construction, because the hints that would separate them are missing. These must tie, so they serve as A/A tests of the harness:
 
@@ -510,10 +510,18 @@ cd study
 ./stages.py v2                            # results/stages-v2.md
 ./heldout.py v2                           # results/heldout-v2.md
 pickbench/plot.py                         # plots/pickbench.png
-cc -O2 -Wall -o /tmp/policytest pickbench/policytest.c && /tmp/policytest
+(cd .. && make check-sched-policy)        # the policy unit test, tests/unit/sched_policy.c
 ```
 
-New runs need a node set up for Caladan and a `nodes.json` (from [nodes.json.example](nodes.json.example)). [README.md](README.md) describes the harness, the sessions and the W1 two-stage knee search.
+The branch holds each session's summaries (`summary.csv`, `segments.csv`, `counters.csv`, `meta.json`), from which every command above runs. The client's raw output and the IOKernel logs (`raw/` in each session) are in the release [hint-study-data-v2](https://github.com/mrigankpawagi/caladan/releases/tag/hint-study-data-v2), which holds `study/results/` as of 70b9c49. To restore them, at the repository root:
+
+```
+gh release download hint-study-data-v2 --repo mrigankpawagi/caladan
+sha256sum -c SHA256SUMS
+tar xzf hint-study-data-v2.tar.gz
+```
+
+New runs need a node set up for Caladan and a `nodes.json` (from [nodes.json.example](nodes.json.example)). [README.md](README.md) describes the harness, the sessions and the W1 two-stage knee search. `run.py` builds the code under test with `CONFIG_SCHED_TRACE=y`, which records the per-request data the time split needs; the measured commits made the same stores unconditionally.
 
 ```
 ./run.py workloads/w2b-hol-class.json --session mine   # every configuration, 3 repeats

@@ -26,7 +26,6 @@ DESIGN-v2.md names `analyze.predictions()`; that function is now `predictions()`
 | [lib/parse.py](lib/parse.py), [lib/remote.py](lib/remote.py) | parse the client's output; run commands on the nodes | – |
 | [pickbench/pickbench.c](pickbench/pickbench.c) | cycles per pick by policy and runqueue depth (`cc -O3 -march=native`) | CSV on stdout |
 | [pickbench/plot.py](pickbench/plot.py) | plots pickbench's CSV | `plots/pickbench.png` |
-| [pickbench/policytest.c](pickbench/policytest.c) | checks every policy against a direct comparison of the hint fields | PASS/FAIL |
 
 ## Workloads and sessions
 
