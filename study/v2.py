@@ -3,9 +3,18 @@
 rule, price, mean waits against predictions, per-request time split, and
 the W1 knee.
 
-  ./v2.py <workload> <session> [--variant V]   tables.md + plots for one workload
-  ./v2.py --knee w1-overhead <session>        the W1 capacity table
-  ./v2.py --scorecard <session>               the ladder scorecard (all workloads)
+  ./v2.py <workload> <session> [--variant V]
+        results/<workload>/<session>/tables[-V].md and plots/v2-<workload>-<session>[-V].png
+  ./v2.py --split <kind> <workload> <session> [--variant V]
+        plots/v2-<workload>-<session>[-V]-split.png: where <kind>'s time goes at the top load
+  ./v2.py --scorecard <session>
+        results/scorecard-<session>.md and plots/v2-scorecard-<session>.png (all
+        workloads but W1 and W5), then prints the A/A spread table
+  ./v2.py --knee w1-overhead <session>
+        results/w1-overhead/<session>/knee.md: the W1 capacity table
+  ./v2.py --brackets w1-overhead <session>
+        prints, per configuration, the stage-2 levels of the W1 knee search (a
+        10k grid inside the stage-1 bracket), for run.py --rps
 
 Definitions (fixed in DESIGN-v2.md before the runs):
 - ratio(rho) = max over scored kinds of p99 / SLO (inf if the level failed)
@@ -27,13 +36,27 @@ from collections import defaultdict
 
 import matplotlib
 matplotlib.use("Agg")
-import matplotlib.pyplot as plt
+import matplotlib.colors as mcolors  # noqa: E402
+import matplotlib.pyplot as plt  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import analyze  # noqa: E402  (predictions)
+from lib.queueing import predictions  # noqa: E402
 
 LADDER = ["stock", "fifo", "prio", "prio_edf", "hinted", "edf"]
+# cells where the ladder makes two configurations identical by construction
+# (DESIGN-v2.md): workload -> groups of policies that must tie
+CONSTRUCTION_TIES = {
+    "w2b-hol-class": [["prio", "prio_edf", "hinted"], ["fifo", "edf"]],
+    "w3-deadlines": [["fifo", "prio"], ["prio_edf", "hinted", "edf"]],
+    "w2a-hol-service": [["fifo", "prio", "prio_edf", "edf"]],
+    "w4-wrong-hints": [["fifo", "prio", "prio_edf", "edf"]],
+    "w6-mixed-hints": [["prio_edf", "hinted"]],
+}
+# the scorecard's workloads, ordered by the information they need
+WORKLOAD_ORDER = [("w2b-hol-class", "W2b class"), ("w3-deadlines", "W3 deadline"),
+                  ("w2a-hol-service", "W2a size"), ("w4-wrong-hints", "W4 wrong size"),
+                  ("w6-mixed-hints", "W6 all hints")]
 COLORS = {"stock": "#52514e", "fifo": "#898781", "prio": "#2a78d6", "prio_edf": "#1baf7a",
           "hinted": "#6250d6", "edf": "#eb6834"}
 MARKERS = {"stock": "*", "fifo": "o", "prio": "s", "prio_edf": "D", "hinted": "P", "edf": "^"}
@@ -211,7 +234,7 @@ def analyze_workload(wid, session, variant=None):
             v, basis, rr = compare(c, other, sload, top_ratio)
             return "%s on %s (%s)" % (v, basis, ", ".join("%.2f" % x for x in rr))
         base, _, extra = c.partition("+")
-        below = (base + "") if extra else (LADDER[LADDER.index(base) - 1]
+        below = base if extra else (LADDER[LADDER.index(base) - 1]
                                           if base in LADDER and LADDER.index(base) > 1 else "")
         tr = top_ratio.get(c, {})
         out.append("| %s | %s%.2f | %s | %s | %s | %s |" % (
@@ -226,8 +249,8 @@ def analyze_workload(wid, session, variant=None):
         out += ["## rho = %.2f" % rho, "",
                 "p99 per kind (median of repeats), its ratio to the SLO, mean wait (mean minus "
                 "min latency) and the predicted mean wait (pooled / per core).", ""]
-        pred = analyze.predictions(spec, cal, rho)
-        predc = analyze.predictions(spec, cal, rho, pooled=False)
+        pred = predictions(spec, cal, rho)
+        predc = predictions(spec, cal, rho, pooled=False)
         hdr = "| config | " + " | ".join("%s p99 | %s wait (pred)" % (n, n) for n in kinds) + " |"
         out += [hdr, "|" + "---|" * (hdr.count("|") - 1)]
         for c in configs:
@@ -302,13 +325,21 @@ def analyze_workload(wid, session, variant=None):
             "dwait = growth of the kind's mean latency over rho %.2f, net of the change in "
             "its handler time, paired by repeat; predicted = pred(rho) - pred(%.2f) pooled / "
             "per core." % (grid[0], grid[0]), ""]
-    out += delta_wait_table(wid, session, variant)
+    out += delta_wait_table(wid, spec, cal, rows, segs)
     out.append("")
     name = "%s-%s%s" % (wid, session, "-" + variant if variant else "")
     open(os.path.join(d, "tables%s.md" % ("-" + variant if variant else "")), "w").write(
         "\n".join(out) + "\n")
     plot_workload(name, spec, kinds, scored, configs, grid, p99, sload, segs)
     return {"sload": sload, "configs": configs, "scored": scored, "top_ratio": top_ratio}
+
+
+def savefig(fig, name):
+    """Writes plots/<name>.png and closes the figure."""
+    os.makedirs(os.path.join(HERE, "plots"), exist_ok=True)
+    fig.savefig(os.path.join(HERE, "plots", name + ".png"), dpi=150,
+                facecolor=fig.get_facecolor(), bbox_inches="tight")
+    plt.close(fig)
 
 
 def setup_axes(ax):
@@ -321,8 +352,7 @@ def setup_axes(ax):
 def plot_workload(name, spec, kinds, scored, configs, grid, p99, sload, segs):
     plt.rcParams.update({"font.family": "DejaVu Sans", "font.size": 9,
                          "axes.edgecolor": "#c3c2b7", "axes.labelcolor": "#52514e",
-                         "xtick.color": "#898781", "ytick.color": "#898781",
-                         "svg.fonttype": "none"})
+                         "xtick.color": "#898781", "ytick.color": "#898781"})
     names = list(kinds)
     fig, axes = plt.subplots(1, len(names) + 1, figsize=(3.3 * (len(names) + 1), 3.6))
     fig.patch.set_facecolor("#fcfcfb")
@@ -371,28 +401,27 @@ def plot_workload(name, spec, kinds, scored, configs, grid, p99, sload, segs):
     fig.suptitle("%s: %s" % (name, spec.get("title", "")), x=0.01, ha="left", y=1.14,
                  fontsize=10.5, color="#0b0b0b")
     fig.tight_layout()
-    os.makedirs(os.path.join(HERE, "plots"), exist_ok=True)
-    for ext, kw in (("svg", {}), ("png", {"dpi": 150})):
-        fig.savefig(os.path.join(HERE, "plots", "v2-%s.%s" % (name, ext)),
-                    facecolor=fig.get_facecolor(), bbox_inches="tight", **kw)
-    plt.close(fig)
+    savefig(fig, "v2-%s" % name)
+
+
+def knee_levels(rows, bound):
+    """W1's pass rule per run and level: {(config, rps): {repeat: passed}},
+    passed = the level did not fail, has zero drops and p99 <= bound us."""
+    ok = defaultdict(dict)
+    for r in rows:
+        if r["group"] != "all":
+            continue
+        p = fnum(r.get("p99"))
+        ok[(r["policy"], int(r["load_rps"]))][int(r["repeat"])] = (
+            not int(r.get("failed") or 0) and p is not None and not math.isinf(p)
+            and p <= bound and (fnum(r.get("dropped")) or 0) == 0)
+    return ok
 
 
 def knee(wid, session, bound=70.0):
     d, meta, spec, rows, segs, ctr = load_session(wid, session)
     configs = order(set(r["policy"] for r in rows))
-    ok = defaultdict(dict)  # (config, rps) -> {repeat: pass}
-    goodput = defaultdict(list)
-    for r in rows:
-        if r["group"] != "all":
-            continue
-        rps, rep = int(r["load_rps"]), int(r["repeat"])
-        p = fnum(r.get("p99"))
-        drops = fnum(r.get("dropped")) or 0
-        good = not int(r.get("failed") or 0) and p is not None and not math.isinf(p) \
-            and p <= bound and drops == 0
-        ok[(r["policy"], rps)][rep] = good
-        goodput[(r["policy"], rps)].append(fnum(r.get("resp_rps")) or 0)
+    ok = knee_levels(rows, bound)  # (config, rps) -> {repeat: pass}
     grid = sorted(set(int(r["load_rps"]) for r in rows))
     out = ["# %s, session %s: capacity (knee)" % (wid, session), "",
            "Capacity = highest offered load at which every repeat has zero drops and p99 <= "
@@ -428,18 +457,18 @@ def knee(wid, session, bound=70.0):
     return caps
 
 
-def delta_wait_table(wid, session, variant=None):
-    """The pre-registered mean-wait check (DESIGN-v2.md, amendments):
-    measured dwait(rho) = [mean(rho) - mean(0.5)] - [handler(rho) - handler(0.5)]
-    per kind, paired within each repeat (median over repeats), against the
-    predicted pred(rho) - pred(0.5). Pass: within [pooled, per-core] for
-    priority orders; within +-25% of pooled for fifo."""
-    d, meta, spec, rows, segs, ctr = load_session(wid, session, variant)
-    if variant:
-        spec = dict(spec, **spec.get("variants", {}).get(variant, {}))
-    cal = meta["calibration"]
+def delta_wait_cells(wid, spec, cal, rows, segs):
+    """The pre-registered mean-wait check (DESIGN-v2.md, amendments), one
+    dict per (config, rho >= 0.8, kind): measured dwait(rho) =
+    [mean(rho) - mean(base)] - [handler(rho) - handler(base)], paired within
+    each repeat (median over repeats), against the predicted pred(rho) -
+    pred(base), pooled (lo) and per core (hi); base is the lowest load.
+    Pass: within +-25% of pooled for fifo-like configurations (fifo, stock,
+    and those tied with fifo by construction), within [pooled, per core]
+    for the others."""
     grid = sorted(set(float(r["rho"]) for r in rows if r["rho"]))
     base_rho = grid[0]
+    reps = sorted(set(int(r["repeat"]) for r in rows))
     mean = {}
     for r in rows:
         if r["rho"] and r["group"].startswith("kind:") and fnum(r["mean"]) is not None:
@@ -448,59 +477,57 @@ def delta_wait_table(wid, session, variant=None):
     for x in segs:
         if x["rho"] and x["part"] == "mean":
             svc[(x["policy"], x["group"][5:], float(x["rho"]), int(x["repeat"]))] = float(x["svc"])
-    configs = order(set(r["policy"] for r in rows))
+    kinds = [k["name"] for k in spec["kinds"]]
+    p0, c0 = predictions(spec, cal, base_rho), predictions(spec, cal, base_rho, pooled=False)
+    cells = []
+    for c in order(set(r["policy"] for r in rows)):
+        base = c.split("+")[0]
+        fifo_like = base in ("fifo", "stock") or any(
+            "fifo" in g and base in g for g in CONSTRUCTION_TIES.get(wid, []))
+        for rho in [g for g in grid if g >= 0.8]:
+            p1, c1 = predictions(spec, cal, rho), predictions(spec, cal, rho, pooled=False)
+            for n in kinds:
+                ds = []
+                for rep in reps:
+                    k1, k0 = (c, n, rho, rep), (c, n, base_rho, rep)
+                    if k1 in mean and k0 in mean and k1 in svc and k0 in svc:
+                        ds.append((mean[k1] - mean[k0]) - (svc[k1] - svc[k0]))
+                cell = {"config": c, "rho": rho, "kind": n, "fifo_like": fifo_like,
+                        "rx": "+" in c, "m": None}
+                if ds and base in p1:
+                    m = statistics.median(ds)
+                    lo, hi = p1[base][n] - p0[base][n], c1[base][n] - c0[base][n]
+                    ok = (abs(m - lo) <= 0.25 * lo if fifo_like
+                          else min(lo, hi) <= m <= max(lo, hi))
+                    # favoured / deferred: predicted to wait less / more than under fifo
+                    fl = p1["fifo"][n] - p0["fifo"][n]
+                    role = ("fifo-like" if fifo_like else "favoured" if lo < fl - 1e-9
+                            else "deferred" if lo > fl + 1e-9 else "unchanged")
+                    cell.update(m=m, lo=lo, hi=hi, ok=ok, role=role)
+                cells.append(cell)
+    return cells
+
+
+def delta_wait_table(wid, spec, cal, rows, segs):
+    """The mean-wait check as markdown lines (see delta_wait_cells)."""
+    cells = delta_wait_cells(wid, spec, cal, rows, segs)
     kinds = [k["name"] for k in spec["kinds"]]
     out = ["| config | rho | " + " | ".join("%s dwait meas (pooled / per core) ok" % k
                                             for k in kinds) + " |",
            "|---|---|" + "---|" * len(kinds)]
-    verdicts = []
-    for c in configs:
-        base = c.split("+")[0]
-        for rho in [g for g in grid if g >= 0.8]:
-            p1, p0 = analyze.predictions(spec, cal, rho), analyze.predictions(spec, cal, base_rho)
-            c1 = analyze.predictions(spec, cal, rho, pooled=False)
-            c0 = analyze.predictions(spec, cal, base_rho, pooled=False)
-            cells = []
-            for n in kinds:
-                ds = []
-                for rep in range(5):
-                    k1, k0 = (c, n, rho, rep), (c, n, base_rho, rep)
-                    if k1 in mean and k0 in mean and k1 in svc and k0 in svc:
-                        ds.append((mean[k1] - mean[k0]) - (svc[k1] - svc[k0]))
-                if not ds or base not in p1:
-                    cells.append("-")
-                    continue
-                m = statistics.median(ds)
-                lo = p1[base][n] - p0[base][n]
-                hi = c1[base][n] - c0[base][n]
-                fifo_like = base in ("fifo", "stock") or any(
-                    "fifo" in g and base in g for g in CONSTRUCTION_TIES.get(wid, []))
-                if fifo_like:
-                    ok = abs(m - lo) <= 0.25 * lo
-                else:
-                    ok = min(lo, hi) <= m <= max(lo, hi)
-                if "+" not in c:
-                    verdicts.append(ok)
-                cells.append("%.1f (%.1f / %.0f) %s" % (m, lo, hi, "yes" if ok else "NO"))
-            out.append("| %s | %.2f | %s |" % (c, rho, " | ".join(cells)))
+    byrow = defaultdict(dict)
+    for x in cells:
+        byrow[(x["config"], x["rho"])][x["kind"]] = x
+    for (c, rho), row in byrow.items():
+        out.append("| %s | %.2f | %s |" % (c, rho, " | ".join(
+            "-" if row[n]["m"] is None else "%.1f (%.1f / %.0f) %s" % (
+                row[n]["m"], row[n]["lo"], row[n]["hi"], "yes" if row[n]["ok"] else "NO")
+            for n in kinds)))
+    verdicts = [x["ok"] for x in cells if x["m"] is not None and not x["rx"]]
     out.append("")
     out.append("Pre-registered check passes in %d of %d cells (policies without +rx)."
                % (sum(verdicts), len(verdicts)))
     return out
-
-
-WORKLOAD_ORDER = [("w2b-hol-class", "W2b class"), ("w3-deadlines", "W3 deadline"),
-                  ("w2a-hol-service", "W2a size"), ("w4-wrong-hints", "W4 wrong size"),
-                  ("w6-mixed-hints", "W6 all hints")]
-# cells where the ladder makes two configurations identical by construction
-# (DESIGN-v2.md): workload -> groups of policies that must tie
-CONSTRUCTION_TIES = {
-    "w2b-hol-class": [["prio", "prio_edf", "hinted"], ["fifo", "edf"]],
-    "w3-deadlines": [["fifo", "prio"], ["prio_edf", "hinted", "edf"]],
-    "w2a-hol-service": [["fifo", "prio", "prio_edf", "edf"]],
-    "w4-wrong-hints": [["fifo", "prio", "prio_edf", "edf"]],
-    "w6-mixed-hints": [["prio_edf", "hinted"]],
-}
 
 
 def scorecard(session):
@@ -523,7 +550,6 @@ def scorecard(session):
     fig.patch.set_facecolor("#fcfcfb")
     ax.set_facecolor("#fcfcfb")
     cols = [wid for wid, _ in WORKLOAD_ORDER if wid in res]
-    import matplotlib.colors as mcolors
     cmap = mcolors.LinearSegmentedColormap.from_list("seq", ["#f0efec", "#86b6ef", "#2a78d6",
                                                              "#184f95"])
     for i, c in enumerate(configs):
@@ -563,9 +589,7 @@ def scorecard(session):
                  "p99/SLO at rho 0.9, lower is better)", fontsize=9.5, loc="left", pad=28,
                  color="#0b0b0b")
     fig.tight_layout()
-    for ext, kw in (("svg", {}), ("png", {"dpi": 150})):
-        fig.savefig(os.path.join(HERE, "plots", "v2-scorecard-%s.%s" % (session, ext)),
-                    facecolor=fig.get_facecolor(), bbox_inches="tight", **kw)
+    savefig(fig, "v2-scorecard-%s" % session)
     out = os.path.join(HERE, "results", "scorecard-%s.md" % session)
     open(out, "w").write("\n".join(lines) + "\n")
     print("\n".join(lines))
@@ -613,11 +637,7 @@ def timesplit(wid, session, kind, variant=None):
     fig.suptitle("%s at rho %.2f: where %s requests spend their time" % (wid, top, kind),
                  x=0.01, ha="left", y=1.1, fontsize=10.5, color="#0b0b0b")
     fig.tight_layout()
-    name = "v2-%s-%s%s-split" % (wid, session, "-" + variant if variant else "")
-    for ext, kw in (("svg", {}), ("png", {"dpi": 150})):
-        fig.savefig(os.path.join(HERE, "plots", name + "." + ext),
-                    facecolor=fig.get_facecolor(), bbox_inches="tight", **kw)
-    plt.close(fig)
+    savefig(fig, "v2-%s-%s%s-split" % (wid, session, "-" + variant if variant else ""))
 
 
 def aa_noise(session):
@@ -654,14 +674,7 @@ def knee_brackets(wid, session, bound=70.0):
     stage-1 bracket (last level passing in every repeat, first failing)."""
     d, meta, spec, rows, segs, ctr = load_session(wid, session)
     grid = sorted(set(int(r["load_rps"]) for r in rows))
-    ok = defaultdict(dict)
-    for r in rows:
-        if r["group"] != "all":
-            continue
-        p = fnum(r.get("p99"))
-        good = not int(r.get("failed") or 0) and p is not None and not math.isinf(p) \
-            and p <= bound and (fnum(r.get("dropped")) or 0) == 0
-        ok[(r["policy"], int(r["load_rps"]))][int(r["repeat"])] = good
+    ok = knee_levels(rows, bound)
     out = {}
     for c in order(set(r["policy"] for r in rows)):
         last = None
