@@ -61,6 +61,22 @@ Old and new are tied under the study's paired decision rule (all repeats within 
 
 Session `recheck` under `results/<workload>/recheck/`: `summary.csv`, `segments.csv`, `counters.csv`, `meta.json` (both commits, the run order, the clock) and the analysis outputs are committed. The raw client output (`raw/`) is not committed (ignored in `.gitignore`); the full session directories are kept with the study's local backup.
 
+## Amendment 1 (2026-11-30, before any measurement run)
+
+Committed after the first commit of this file and before any load level of this recheck ran (the first launch of the W2b session was stopped while it was still building; no level had run and no data were written). It changes which metric is primary for W2b and W3; everything else above stands.
+
+**Why.** On W2b only the short (HIGH) kind is scored, so the SLO-load of `prio`, `hinted` and `hinted+rx` is censored at the grid top (≥ 0.90) and the old-against-new comparison on SLO-load would fall back to the single-point tie-break. That tests one number per run.
+
+**Primary for W2b and W3 (replaces the primary above):** every kind's p99 and mean latency at **every** grid level (ρ = 0.5 … 0.9), each compared new against old by the paired rule (per-repeat ratios new/old; tie if all three within ±5%, different if all three beyond ±5% on the same side, otherwise inconclusive). Each pair (X, old:X) thus has (kinds × 6 levels × 2 metrics) cells: 24 on W2b, 24 on W3.
+
+**Secondary for W2b and W3:** SLO-load with its tie-break (the former primary), and the worst scored p99/SLO at ρ = 0.9 (unchanged).
+
+**Throughput, reported per level and pair:** the rate the client sent over the offered rate, and the share answered (responses over sent), medians of repeats, new and old.
+
+**Prediction, restated:** no primary cell is called different, and the secondary comparisons are ties; W1 unchanged (knees within one 10 k step). **Refutation, restated:** any primary or secondary cell called different, or a W1 pair two or more steps apart, refutes "nil or tiny" for that configuration, workload, kind and level; it will be reported with its direction and size. Inconclusive cells are counted and reported with their ratios; they neither confirm nor refute. For calibration: v2's 147 A/A comparisons (identical-by-construction pairs, p99 at ρ = 0.8–0.9) gave 86 ties, 61 inconclusive and no "different".
+
+**W1:** the knee stays the metric, as above.
+
 ---
 
 ## Results
