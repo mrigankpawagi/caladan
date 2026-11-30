@@ -19,12 +19,14 @@ use std::io::Read;
 ///   bits 8..16  priority class the server tagged the handler thread with,
 ///               filled in by the server on the reply
 ///               (`HINT_CLASS_IGNORED` if the server ignores hints)
-///   on replies from the UDP spawner, the server's timing of the request:
+///   on replies from the UDP spawner whose runtime is built with
+///   CONFIG_SCHED_TRACE=y, the server's timing of the request:
 ///   bits 16..24 kthread that queued the handler thread
 ///   bits 24..32 kthread that ran it
 ///   bits 32..56 handler start minus enqueue, in cycles (saturating)
 ///   bits 56..62 kthread whose RX queue the request arrived on
-///   bit  63     set if the timing fields are filled in
+///   bit  63     set if the timing fields are filled in (otherwise bits
+///               16..64 are zero, as in the request)
 ///   and the reply's work_iterations is the handler start rdtsc (its
 ///   randomness is the handler end rdtsc)
 pub struct Payload {
@@ -195,5 +197,52 @@ impl Payload {
             hint: reader.read_u64::<BigEndian>()?,
         };
         return Ok(p);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn request(kind: u8) -> Payload {
+        Payload {
+            work_iterations: 7,
+            index: 3,
+            randomness: 11,
+            hint: Payload::hint_for_kind(kind),
+        }
+    }
+
+    #[test]
+    fn stamps_absent_unless_set() {
+        // a server without CONFIG_SCHED_TRACE only tags the class
+        let mut p = request(2);
+        p.set_class_tagged(1);
+        assert!(p.stamps().is_none());
+        assert_eq!((p.kind(), p.class_tagged(), p.work_iterations), (2, 1, 7));
+    }
+
+    #[test]
+    fn stamps_round_trip() {
+        let mut p = request(2);
+        let s = Stamps {
+            enqueue_tsc: 1_000_000,
+            start_tsc: 1_000_500,
+            rx_kthread: 3,
+            enqueue_kthread: 4,
+            run_kthread: 5,
+        };
+        p.set_stamps(s);
+        p.set_class_tagged(1);
+        let mut wire = Vec::new();
+        p.serialize_into(&mut wire).unwrap();
+        let q = Payload::deserialize(&mut &wire[..]).unwrap();
+        let t = q.stamps().unwrap();
+        assert_eq!((q.kind(), q.class_tagged()), (2, 1));
+        assert_eq!((t.enqueue_tsc, t.start_tsc), (s.enqueue_tsc, s.start_tsc));
+        assert_eq!(
+            (t.rx_kthread, t.enqueue_kthread, t.run_kthread),
+            (s.rx_kthread, s.enqueue_kthread, s.run_kthread)
+        );
     }
 }

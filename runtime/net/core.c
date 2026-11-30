@@ -376,9 +376,11 @@ static void iokernel_softirq(void *arg)
 {
 	struct kthread *k = arg;
 
+#ifdef CONFIG_SCHED_TRACE
 	/* threads spawned for this queue's packets record its owner */
 	thread_self()->rx_kthread = k - ks;
 	thread_self()->rx_kthread_set = true;
+#endif
 
 	while (true) {
 		iokernel_softirq_poll(k);

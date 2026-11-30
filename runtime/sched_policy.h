@@ -18,7 +18,7 @@
  *   prio_edf  class, then deadline            (key >> 20)
  *   hinted    class, then deadline, then size (the whole key)
  *
- * plus one foil that skips the class:
+ * plus one that skips the class, for comparison:
  *
  *   edf       deadline only                   ((key >> 20) & deadline mask)
  *
@@ -28,8 +28,7 @@
  * from the rung below unless they tie there. Every policy but fifo runs the
  * same loop, with the same few instructions per queued thread: load the
  * key, test for a helper thread, derive the compared value (at most a shift
- * and a mask) and compare it. (The measured cost still differs: in
- * study/pickbench, prio is cheaper than the others at depth 32.)
+ * and a mask) and compare it.
  *
  * A policy is a choose function. Contract:
  *  - it is called with k->lock held and preemption disabled, only when the
@@ -41,8 +40,9 @@
  *  - it gets a read-only view of the kthread, must not block, allocate
  *    memory or take locks, and makes one pass over the ring
  *
- * This header is included by sched.c and by the stand-alone microbenchmark
- * and test in study/pickbench, which supply their own thread_t and kthread.
+ * This header is included by sched.c and by the host-only unit test
+ * tests/unit/sched_policy.c (run it with "make check-sched-policy"), which
+ * supplies its own thread_t and kthread.
  */
 
 #pragma once
@@ -149,8 +149,8 @@ static uint32_t choose_hinted(const struct kthread *k, uint32_t n)
 }
 
 /*
- * "edf": the earliest deadline, ignoring class (the foil: a thread without
- * a deadline runs after every thread with one, whatever its class).
+ * "edf": the earliest deadline, ignoring class (a thread without a deadline
+ * runs after every thread with one, whatever its class).
  */
 static uint32_t choose_edf(const struct kthread *k, uint32_t n)
 {

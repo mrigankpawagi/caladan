@@ -203,7 +203,7 @@ pub fn run_spawner_server(addr: SocketAddrV4, workerspec: &str, hints: ServerHin
     }
     extern "C" fn echo(d: *mut shenango::ffi::udp_spawn_data) {
         let start_tsc = shenango::rdtsc();
-        let (enqueue_tsc, rx_k, enqueue_k, run_k) = thread::self_sched_info();
+        let sched_info = thread::self_sched_info();
         unsafe {
             let buf = slice::from_raw_parts((*d).buf as *mut u8, (*d).len as usize);
             warn_payload_size(buf.len());
@@ -224,13 +224,17 @@ pub fn run_spawner_server(addr: SocketAddrV4, workerspec: &str, hints: ServerHin
             };
             worker.work(payload.work_iterations, payload.randomness);
             payload.randomness = shenango::rdtsc();
-            payload.set_stamps(Stamps {
-                enqueue_tsc,
-                start_tsc,
-                rx_kthread: rx_k as u8,
-                enqueue_kthread: enqueue_k as u8,
-                run_kthread: run_k as u8,
-            });
+            // the reply carries the server's timing only if the runtime
+            // records it (CONFIG_SCHED_TRACE=y)
+            if let Some((enqueue_tsc, rx_k, enqueue_k, run_k)) = sched_info {
+                payload.set_stamps(Stamps {
+                    enqueue_tsc,
+                    start_tsc,
+                    rx_kthread: rx_k as u8,
+                    enqueue_kthread: enqueue_k as u8,
+                    run_kthread: run_k as u8,
+                });
+            }
             payload.set_class_tagged(class);
             let mut array = ArrayVec::<_, PAYLOAD_SIZE>::new();
             payload.serialize_into(&mut array).unwrap();
