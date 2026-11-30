@@ -92,6 +92,30 @@ def fnum(v):
     return x
 
 
+def iok_preempts(d):
+    """IOKernel PREEMPT events per run of session directory `d`: counted from
+    the IOKernel logs raw/<run>/rps<N>.iok when they are present, and then
+    saved to iok-preempt.csv, which is read when they are not (the raw files
+    are in the data release, not in the branch)."""
+    path = os.path.join(d, "iok-preempt.csv")
+    raw = os.path.join(d, "raw")
+    if not os.path.isdir(raw):
+        return [int(r["preempt"]) for r in csv.DictReader(open(path))]
+    rows = []
+    for run in sorted(os.listdir(raw)):
+        for fn in sorted(os.listdir(os.path.join(raw, run))):
+            if fn.endswith(".iok"):
+                rows.append((run, fn[:-len(".iok")], sum(
+                    int(l.split()[2]) for l in open(os.path.join(raw, run, fn))
+                    if len(l.split()) == 3 and l.split()[1] == "PREEMPT")))
+    if rows:
+        with open(path, "w", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(["run", "level", "preempt"])
+            w.writerows(rows)
+    return [n for _, _, n in rows]
+
+
 def load_session(wid, session, variant=None):
     d = os.path.join(HERE, "results", wid, session)
     meta = json.load(open(os.path.join(d, "meta.json")))
@@ -1026,12 +1050,7 @@ def numbers(session, cost_session, rerun_session, diag_session):
         d, meta, spec, rows, segs, ctr = load_session("w5-cores", diag_session, "burst")
         cores = [(int(r["program_cycles"]) + int(r["sched_cycles"])) / int(r["tsc"]) for r in ctr]
         rate = [fnum(r["antagonist_rate"]) for r in ctr]
-        pre = []
-        for run in sorted(os.listdir(os.path.join(d, "raw"))):
-            for fn in os.listdir(os.path.join(d, "raw", run)):
-                if fn.endswith(".iok"):
-                    pre.append(sum(int(l.split()[2]) for l in open(os.path.join(d, "raw", run, fn))
-                                   if len(l.split()) == 3 and l.split()[1] == "PREEMPT"))
+        pre = iok_preempts(d)
         failed = sum(1 for r in rows if r["group"] == "all" and (
             int(r.get("failed") or 0) or fnum(r["p99"]) is None or fnum(r["p99"]) > 100000))
         out += ["### Session %s (fifo, one level, a fresh server per run)" % diag_session, "",
