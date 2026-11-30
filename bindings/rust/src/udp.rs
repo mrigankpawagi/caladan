@@ -186,9 +186,12 @@ unsafe impl Sync for UdpConnection {}
 pub type UdpClassifier =
     extern "C" fn(*mut c_void, *const ffi::udp_spawn_data, *mut ffi::thread_hints);
 
-/// A UDP spawner. The second field is true for a classified spawner, whose
-/// drop waits for in-flight classifier calls to finish.
-pub struct UdpSpawner(*mut ffi::udpspawner_t, bool);
+/// A UDP spawner.
+pub struct UdpSpawner {
+    raw: *mut ffi::udpspawner_t,
+    /// A classified spawner's drop waits for in-flight classifier calls.
+    classified: bool,
+}
 impl UdpSpawner {
     pub unsafe fn new(
         local_addr: SocketAddrV4,
@@ -238,7 +241,10 @@ impl UdpSpawner {
         if ret < 0 {
             Err(io::Error::from_raw_os_error(-ret as i32))
         } else {
-            Ok(UdpSpawner(spawner, classified))
+            Ok(UdpSpawner {
+                raw: spawner,
+                classified,
+            })
         }
     }
 
@@ -258,8 +264,8 @@ impl UdpSpawner {
 impl Drop for UdpSpawner {
     fn drop(&mut self) {
         unsafe {
-            ffi::udp_destroy_spawner(self.0);
-            if self.1 {
+            ffi::udp_destroy_spawner(self.raw);
+            if self.classified {
                 // a classifier call may still be running; wait it out so the
                 // caller can free the classifier's argument after drop
                 ffi::synchronize_rcu();

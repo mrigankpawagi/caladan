@@ -37,7 +37,7 @@ mod server;
 mod lockstep;
 
 mod hintmap;
-use hintmap::HintMap;
+use hintmap::{class_name, HintMap};
 
 mod payload;
 use payload::{Payload, SyntheticProtocol, PAYLOAD_SIZE};
@@ -214,9 +214,13 @@ impl<'a> Buffer<'a> {
 trait LoadgenProtocol: Send + Sync {
     fn gen_req(&self, i: usize, p: &Packet, buf: &mut Vec<u8>);
     fn uses_ordered_requests(&self) -> bool;
-    /// Reads one response; returns (request index, server tsc, tagged class).
-    fn read_response(&self, sock: &Connection, scratch: &mut Buffer)
-        -> io::Result<(usize, u64, u8)>;
+    /// Reads one response; returns (request index, server tsc, tagged class
+    /// if the protocol reports one).
+    fn read_response(
+        &self,
+        sock: &Connection,
+        scratch: &mut Buffer,
+    ) -> io::Result<(usize, u64, Option<u8>)>;
 }
 
 impl LoadgenProtocol for Protocol {
@@ -240,8 +244,11 @@ impl LoadgenProtocol for Protocol {
         }
     }
 
-    fn read_response(&self, sock: &Connection, scratch: &mut Buffer)
-        -> io::Result<(usize, u64, u8)> {
+    fn read_response(
+        &self,
+        sock: &Connection,
+        scratch: &mut Buffer,
+    ) -> io::Result<(usize, u64, Option<u8>)> {
         match self {
             Protocol::Synthetic(proto) => proto.read_response(sock, scratch),
             Protocol::Memcached(proto) => proto.read_response(sock, scratch),
@@ -293,28 +300,56 @@ impl GroupMode {
     fn grouped(&self) -> bool {
         *self != GroupMode::All
     }
-    fn shows(&self, key: &str) -> bool {
-        match self {
-            GroupMode::All => false,
-            GroupMode::Class => key.starts_with("class:"),
-            GroupMode::Kind => key.starts_with("kind:"),
-            GroupMode::Both => key != "all",
+    fn shows(&self, key: GroupKey) -> bool {
+        matches!(
+            (self, key),
+            (GroupMode::Both, _)
+                | (GroupMode::Class, GroupKey::Class(_))
+                | (GroupMode::Kind, GroupKey::Kind(_))
+        )
+    }
+}
+
+/// The --groups option: a mode, or auto (both when there are several kinds).
+#[derive(Copy, Clone)]
+enum GroupsArg {
+    Auto,
+    Mode(GroupMode),
+}
+
+impl FromStr for GroupsArg {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "auto" => Ok(GroupsArg::Auto),
+            "all" => Ok(GroupsArg::Mode(GroupMode::All)),
+            "class" => Ok(GroupsArg::Mode(GroupMode::Class)),
+            "kind" => Ok(GroupsArg::Mode(GroupMode::Kind)),
+            "both" => Ok(GroupsArg::Mode(GroupMode::Both)),
+            _ => Err(format!("Unknown group mode: {}", s)),
         }
     }
 }
 
-/// Name of a priority class as reported by the server in the reply.
-fn class_name(class: u8) -> String {
-    match class {
-        0 => "normal".to_string(),
-        1 => "high".to_string(),
-        2 => "low".to_string(),
-        payload::HINT_CLASS_IGNORED => "ignored".to_string(),
-        c => format!("c{}", c),
+/// A group of requests: one request kind, or one class the server reported.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+enum GroupKey {
+    Kind(u8),
+    Class(u8),
+}
+
+impl GroupKey {
+    /// The name in the Group column, e.g. "kind:short" or "class:high".
+    fn name(&self, kinds: &KindMix) -> String {
+        match *self {
+            GroupKey::Kind(k) => format!("kind:{}", kinds.kinds[k as usize].name),
+            GroupKey::Class(c) => format!("class:{}", class_name(c)),
+        }
     }
 }
 
-/// Results for one group of requests (all, one class, or one kind).
+/// Results for one group of requests (one kind, or one class).
 ///
 /// Drops are attributable to a kind (the client knows what it sent) but not
 /// to a class (the class is only learned from the reply), so class groups
@@ -330,6 +365,27 @@ struct GroupResult {
 }
 
 impl GroupResult {
+    /// Counts one sent request: answered after `latency`, or dropped (None).
+    fn record(&mut self, latency: Option<Duration>, deadline_us: u64) {
+        self.sent += 1;
+        match latency {
+            Some(lat) => {
+                self.responses += 1;
+                *self.latencies.entry(lat.as_micros() as u64).or_insert(0) += 1;
+                if deadline_us > 0 {
+                    // compare the exact latency: rounding it down to whole
+                    // microseconds would count near misses as met
+                    self.deadline_total += 1;
+                    self.deadline_met += (lat <= Duration::from_micros(deadline_us)) as usize;
+                }
+            }
+            None => {
+                self.drops += 1;
+                self.deadline_total += (deadline_us > 0) as usize;
+            }
+        }
+    }
+
     fn merge(&mut self, other: &GroupResult) {
         self.sent += other.sent;
         self.responses += other.responses;
@@ -342,9 +398,23 @@ impl GroupResult {
     }
 }
 
+/// The ClientDeadlineMet cell: percent of deadlines met, or "-" if none.
+fn deadline_cell(total: usize, met: usize) -> String {
+    if total > 0 {
+        format!("{:.2}", 100.0 * met as f64 / total as f64)
+    } else {
+        "-".to_string()
+    }
+}
+
 /// Latency percentile `p` over `buckets`, where `sent` requests were issued
 /// and `responses` answered; unanswered requests count as infinitely slow.
-fn latency_percentile(buckets: &BTreeMap<u64, usize>, sent: usize, responses: usize, p: f32) -> f32 {
+fn latency_percentile(
+    buckets: &BTreeMap<u64, usize>,
+    sent: usize,
+    responses: usize,
+    p: f32,
+) -> f32 {
     let idx = (sent as f32 * p / 100.0) as usize;
     if idx >= responses {
         return INFINITY;
@@ -357,6 +427,68 @@ fn latency_percentile(buckets: &BTreeMap<u64, usize>, sent: usize, responses: us
         }
     }
     INFINITY
+}
+
+/// Result columns; "Group" and "ClientDeadlineMet" only in grouped output.
+const RESULT_COLUMNS: [&str; 16] = [
+    "Group",
+    "Distribution",
+    "Target",
+    "Actual",
+    "Dropped",
+    "Schedule Adherance",
+    "Min",
+    "Median",
+    "90th",
+    "99th",
+    "99.9th",
+    "99.99th",
+    "Max",
+    "ClientDeadlineMet",
+    "Start",
+    "StartTsc",
+];
+
+/// One result row. `group` and `deadline` are None in ungrouped output.
+struct ResultRow<'a> {
+    group: Option<&'a str>,
+    target: u64,
+    actual: u64,
+    dropped: String,
+    adherance: String,
+    /// min, median, 90th, 99th, 99.9th, 99.99th, max
+    latencies: [f32; 7],
+    deadline: Option<String>,
+}
+
+impl ResultRow<'_> {
+    /// Latency columns over `buckets` (see `latency_percentile`).
+    fn latency_columns(buckets: &BTreeMap<u64, usize>, sent: usize, responses: usize) -> [f32; 7] {
+        let pct = |p| latency_percentile(buckets, sent, responses, p);
+        [
+            pct(0.0),
+            pct(50.0),
+            pct(90.0),
+            pct(99.0),
+            pct(99.9),
+            pct(99.99),
+            buckets.keys().max().map_or(0.0, |m| *m as f32),
+        ]
+    }
+
+    fn print(&self, dist: &str, start_secs: u64, first_tsc: u64, rt: &str) {
+        let mut cols: Vec<String> = self.group.iter().map(|g| g.to_string()).collect();
+        cols.push(dist.to_string());
+        cols.push(self.target.to_string());
+        cols.push(self.actual.to_string());
+        cols.push(self.dropped.clone());
+        cols.push(self.adherance.clone());
+        cols.extend(self.latencies.iter().map(|l| format!("{:.1}", l)));
+        cols.extend(self.deadline.clone());
+        cols.push(start_secs.to_string());
+        cols.push(first_tsc.to_string());
+        println!("{}{}", cols.join(", "), rt);
+    }
 }
 
 fn duration_to_ns(duration: Duration) -> u64 {
@@ -468,8 +600,8 @@ struct ScheduleResult {
     latencies: BTreeMap<u64, usize>,
     first_tsc: Option<u64>,
     trace: Option<Vec<TraceResult>>,
-    /// Per-group results keyed "all", "class:<name>", "kind:<name>".
-    groups: BTreeMap<String, GroupResult>,
+    /// Per-group results (empty unless the output is grouped).
+    groups: BTreeMap<GroupKey, GroupResult>,
 }
 
 fn memcached_preload_worker(
@@ -703,11 +835,11 @@ fn process_result_final(
         } else {
             "".to_owned()
         };
-        if grouped {
-            println!("Group, Distribution, Target, Actual, Dropped, Schedule Adherance, Min, Median, 90th, 99th, 99.9th, 99.99th, Max, ClientDeadlineMet, Start, StartTsc{}", rt);
-        } else {
-            println!("Distribution, Target, Actual, Dropped, Schedule Adherance, Min, Median, 90th, 99th, 99.9th, 99.99th, Max, Start, StartTsc{}", rt);
-        }
+        let columns: Vec<&str> = RESULT_COLUMNS
+            .into_iter()
+            .filter(|c| grouped || !matches!(*c, "Group" | "ClientDeadlineMet"))
+            .collect();
+        println!("{}{}", columns.join(", "), rt);
     });
 
     if let OutputMode::Silent = sched.output {
@@ -779,107 +911,73 @@ fn process_result_final(
 
     let schedule_adherance = 100.0 * sent_count as f64 / (sent_count + sched_miss_count) as f64;
 
-    let elapsed = last_send - first_send;
-    let elapsed_micros = elapsed.as_micros();
-    let (sent_rps, resp_rps) = if elapsed_micros == 0 {
-        (0u64, 0u64)
-    } else {
-        (
-            (sent_count as u64 * 1_000_000) / elapsed_micros as u64,
-            (response_count as u64 * 1_000_000) / elapsed_micros as u64,
-        )
+    let elapsed_micros = (last_send - first_send).as_micros() as u64;
+    let rps_of = |n: usize| {
+        (n as u64 * 1_000_000)
+            .checked_div(elapsed_micros)
+            .unwrap_or(0)
     };
 
     let start_secs = start_unix.duration_since(UNIX_EPOCH).unwrap().as_secs();
+    let dist = sched.kinds.name();
 
-    if !grouped {
-        println!(
-            "{}, {}, {}, {}, {:.2}, {:.1}, {:.1}, {:.1}, {:.1}, {:.1}, {:.1}, {:.1}, {}, {}{}",
-            sched.kinds.name(),
-            sent_rps,
-            resp_rps,
-            drop_count + full_stream_count,
-            schedule_adherance,
-            percentile(0.0),
-            percentile(50.0),
-            percentile(90.0),
-            percentile(99.0),
-            percentile(99.9),
-            percentile(99.99),
-            *buckets.keys().max().unwrap() as f32,
-            start_secs,
-            first_tsc,
-            rt_stat_values
-        );
+    let mut merged: BTreeMap<GroupKey, GroupResult> = BTreeMap::new();
+    for res in &results {
+        for (k, g) in &res.groups {
+            merged.entry(*k).or_default().merge(g);
+        }
+    }
+    // every request is in exactly one kind group
+    let (deadline_total, deadline_met) = merged
+        .iter()
+        .filter(|(k, _)| matches!(k, GroupKey::Kind(_)))
+        .fold((0, 0), |(t, m), (_, g)| {
+            (t + g.deadline_total, m + g.deadline_met)
+        });
+
+    ResultRow {
+        group: grouped.then_some("all"),
+        target: rps_of(sent_count),
+        actual: rps_of(response_count),
+        dropped: (drop_count + full_stream_count).to_string(),
+        adherance: format!("{:.2}", schedule_adherance),
+        latencies: ResultRow::latency_columns(&buckets, sent_count, response_count),
+        deadline: grouped.then(|| deadline_cell(deadline_total, deadline_met)),
+    }
+    .print(dist, start_secs, first_tsc, &rt_stat_values);
+
+    // group rows carry no runtime counters; pad so every row has as many
+    // columns as the header
+    let rt_pad = ", -".repeat(if rt_stat_values.is_empty() {
+        0
     } else {
-        let rps_of = |n: usize| {
-            if elapsed_micros == 0 {
-                0u64
+        get_rt_stat_headers().len()
+    });
+    let mut rows: Vec<(String, &GroupResult)> = merged
+        .iter()
+        .filter(|(k, _)| sched.groups.shows(**k))
+        .map(|(k, g)| (k.name(&sched.kinds), g))
+        .collect();
+    rows.sort_by(|a, b| a.0.cmp(&b.0));
+    for (name, g) in rows {
+        // a class is only learned from the reply, so class rows count
+        // answered requests only (no drops); schedule adherance is measured
+        // over all requests, so only the "all" row reports it
+        let is_class = name.starts_with("class:");
+        ResultRow {
+            group: Some(&name),
+            target: rps_of(g.sent),
+            actual: rps_of(g.responses),
+            dropped: if is_class {
+                "-".to_string()
             } else {
-                (n as u64 * 1_000_000) / elapsed_micros as u64
-            }
-        };
-        let mut merged: BTreeMap<String, GroupResult> = BTreeMap::new();
-        for res in &results {
-            for (k, g) in &res.groups {
-                merged.entry(k.clone()).or_default().merge(g);
-            }
+                g.drops.to_string()
+            },
+            adherance: "-".to_string(),
+            latencies: ResultRow::latency_columns(&g.latencies, g.sent, g.responses),
+            deadline: Some(deadline_cell(g.deadline_total, g.deadline_met)),
         }
-        let deadline_cell = |g: Option<&GroupResult>| match g {
-            Some(g) if g.deadline_total > 0 => {
-                format!("{:.2}", 100.0 * g.deadline_met as f64 / g.deadline_total as f64)
-            }
-            _ => "-".to_string(),
-        };
-        println!(
-            "all, {}, {}, {}, {}, {:.2}, {:.1}, {:.1}, {:.1}, {:.1}, {:.1}, {:.1}, {:.1}, {}, {}, {}{}",
-            sched.kinds.name(),
-            sent_rps,
-            resp_rps,
-            drop_count + full_stream_count,
-            schedule_adherance,
-            percentile(0.0),
-            percentile(50.0),
-            percentile(90.0),
-            percentile(99.0),
-            percentile(99.9),
-            percentile(99.99),
-            *buckets.keys().max().unwrap() as f32,
-            deadline_cell(merged.get("all")),
-            start_secs,
-            first_tsc,
-            rt_stat_values
-        );
-        // group rows carry no runtime counters; pad so every row has as many
-        // columns as the header
-        let rt_pad = ", -".repeat(rt_stat_values.matches(", ").count());
-        for (key, g) in merged.iter().filter(|(k, _)| sched.groups.shows(k)) {
-            let pct = |p| latency_percentile(&g.latencies, g.sent, g.responses, p);
-            // a class is only learned from the reply, so class rows count
-            // answered requests only (no drops); schedule adherance is
-            // measured over all requests, so only the "all" row reports it
-            let is_class = key.starts_with("class:");
-            println!(
-                "{}, {}, {}, {}, {}, {}, {:.1}, {:.1}, {:.1}, {:.1}, {:.1}, {:.1}, {:.1}, {}, {}, {}{}",
-                key,
-                sched.kinds.name(),
-                rps_of(g.sent),
-                rps_of(g.responses),
-                if is_class { "-".to_string() } else { g.drops.to_string() },
-                "-",
-                pct(0.0),
-                pct(50.0),
-                pct(90.0),
-                pct(99.0),
-                pct(99.9),
-                pct(99.99),
-                g.latencies.keys().max().map_or(0.0, |m| *m as f32),
-                deadline_cell(Some(g)),
-                start_secs,
-                first_tsc,
-                rt_pad
-            );
-        }
+        .print(dist, start_secs, first_tsc, &rt_pad);
     }
 
     if let Some(deltas) = rt_stat_deltas {
@@ -959,49 +1057,24 @@ fn process_result(sched: &RequestSchedule, packets: &mut [Packet]) -> Option<Sch
     let mut full_stream = 0;
     let mut dropped = 0;
     let mut latencies = BTreeMap::new();
-    let mut groups: BTreeMap<String, GroupResult> = BTreeMap::new();
-    // group keys, built once rather than per packet
-    let kind_keys: Vec<String> = sched.kinds.kinds.iter().map(|k| format!("kind:{}", k.name)).collect();
-    let class_keys: Vec<String> = (0..=255u8).map(|c| format!("class:{}", class_name(c))).collect();
-    let all_key = "all".to_string();
+    let mut groups: BTreeMap<GroupKey, GroupResult> = BTreeMap::new();
+    let grouped = sched.groups.grouped();
     for p in packets.iter() {
-        if p.actual_start.is_some() {
-            let spec = &sched.kinds.kinds[p.kind as usize];
-            let answered = match (p.actual_start, p.completion_time) {
+        if grouped && p.actual_start.is_some() {
+            let deadline_us = sched.kinds.kinds[p.kind as usize].deadline_us;
+            let latency = match (p.actual_start, p.completion_time) {
                 (Some(start), Some(end)) if end != start => Some(end - start),
                 _ => None,
             };
-            let class_key = match (answered, p.class_seen) {
-                (Some(_), Some(c)) => Some(&class_keys[c as usize]),
-                _ => None,
-            };
-            let keys = [Some(&all_key), Some(&kind_keys[p.kind as usize]), class_key];
-            for key in keys.into_iter().flatten() {
-                let is_class = key.starts_with("class:");
-                if !groups.contains_key(key) {
-                    groups.insert(key.clone(), GroupResult::default());
-                }
-                let g = groups.get_mut(key).unwrap();
-                match answered {
-                    Some(lat) => {
-                        g.sent += 1;
-                        g.responses += 1;
-                        *g.latencies.entry(lat.as_micros() as u64).or_insert(0) += 1;
-                        if spec.deadline_us > 0 {
-                            // compare the exact latency: rounding it down to
-                            // whole microseconds would count near misses as met
-                            g.deadline_total += 1;
-                            g.deadline_met +=
-                                (lat <= Duration::from_micros(spec.deadline_us)) as usize;
-                        }
-                    }
-                    None if !is_class => {
-                        g.sent += 1;
-                        g.drops += 1;
-                        g.deadline_total += (spec.deadline_us > 0) as usize;
-                    }
-                    None => {}
-                }
+            groups
+                .entry(GroupKey::Kind(p.kind))
+                .or_default()
+                .record(latency, deadline_us);
+            if let (Some(_), Some(c)) = (latency, p.class_seen) {
+                groups
+                    .entry(GroupKey::Class(c))
+                    .or_default()
+                    .record(latency, deadline_us);
             }
         }
 
@@ -1315,7 +1388,7 @@ fn run_client_worker(
             if let Some((inst, tsc, class)) = c {
                 (*p).completion_time = Some(inst - start);
                 (*p).completion_server_tsc = Some(tsc);
-                (*p).class_seen = Some(class);
+                (*p).class_seen = class;
             }
         });
 
@@ -1894,14 +1967,10 @@ impl AppConfig {
 
         let distribution = Self::create_distribution(matches)?;
         let kinds = Self::create_kinds(matches, &distribution)?;
-        let groups = match matches.get_one::<String>("groups").map(|s| s.as_str()) {
-            Some("all") => GroupMode::All,
-            Some("class") => GroupMode::Class,
-            Some("kind") => GroupMode::Kind,
-            Some("both") => GroupMode::Both,
-            // auto: grouped rows only when there is more than one kind
-            _ if kinds.kinds.len() > 1 => GroupMode::Both,
-            _ => GroupMode::All,
+        let groups = match *matches.get_one::<GroupsArg>("groups").unwrap() {
+            GroupsArg::Mode(m) => m,
+            GroupsArg::Auto if kinds.kinds.len() > 1 => GroupMode::Both,
+            GroupsArg::Auto => GroupMode::All,
         };
         let protocol = Self::create_protocol(matches, transport, &distribution)?;
 
@@ -2239,17 +2308,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .value_name("PROTOCOL")
                 .help("Server protocol"),
         )
-        .arg(
-            Arg::new("hintmap")
-                .long("hintmap")
-                .num_args(1)
-                .help(
-                    "Server: map request kinds to scheduling hints, \
+        .arg(Arg::new("hintmap").long("hintmap").num_args(1).help(
+            "Server: map request kinds to scheduling hints, \
                      kind=class[:deadline_us[:service_us]],... (e.g. 0=high:60:10,1=normal); \
-                     deadlines need the UDP spawner (the TCP server rejects them); on TCP a \
-                     request's hints apply to its connection thread's next wakeup",
-                ),
-        )
+                     on TCP hints apply per connection; deadlines need UDP",
+        ))
         .arg(
             Arg::new("ignore-hints")
                 .long("ignore-hints")
@@ -2290,12 +2353,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             Arg::new("groups")
                 .long("groups")
                 .num_args(1)
-                .value_parser(["auto", "all", "class", "kind", "both"])
+                .value_name("auto|all|class|kind|both")
+                .value_parser(clap::value_parser!(GroupsArg))
                 .default_value("auto")
                 .help(
-                    "Extra result rows: per server-tagged class (on TCP, the class each \
-                     connection's thread was woken with, so not per request kind), per request kind, \
-                     both, or none (all). auto = both when --kinds has several kinds.",
+                    "Extra result rows: per server-tagged class (per connection on TCP), \
+                     per request kind, both, or none (all). auto = both when --kinds has \
+                     several kinds.",
                 ),
         )
         .arg(

@@ -31,10 +31,19 @@ pub const PAYLOAD_SIZE: usize = 32;
 /// Value of the tagged-class field when the server ignores hints.
 pub const HINT_CLASS_IGNORED: u8 = 0xff;
 
-const HINT_KIND_SHIFT: u64 = 0;
 const HINT_CLASS_SHIFT: u64 = 8;
-/// Byte offset of the hint word in a serialized payload.
-const HINT_OFFSET: usize = 24;
+/// Byte offset of the hint word in a serialized payload (the last field).
+const HINT_OFFSET: usize = PAYLOAD_SIZE - 8;
+
+/// The request kind field of hint word `hint`.
+const fn kind_of(hint: u64) -> u8 {
+    hint as u8
+}
+
+/// Hint word `hint` with its tagged-class field set to `class`.
+const fn with_class(hint: u64, class: u8) -> u64 {
+    (hint & !(0xffu64 << HINT_CLASS_SHIFT)) | ((class as u64) << HINT_CLASS_SHIFT)
+}
 
 #[derive(Clone, Copy, Serialize, Deserialize)]
 pub struct SyntheticProtocol {}
@@ -59,14 +68,14 @@ impl LoadgenProtocol for SyntheticProtocol {
         &self,
         mut sock: &Connection,
         buf: &mut Buffer,
-    ) -> io::Result<(usize, u64, u8)> {
+    ) -> io::Result<(usize, u64, Option<u8>)> {
         let scratch = buf.get_empty_buf();
         sock.read_exact(&mut scratch[..PAYLOAD_SIZE])?;
         let payload = Payload::deserialize(&mut &scratch[..])?;
         Ok((
             payload.index as usize,
             payload.randomness,
-            payload.class_tagged(),
+            Some(payload.class_tagged()),
         ))
     }
 }
@@ -84,41 +93,37 @@ impl SyntheticProtocol {
 impl Payload {
     /// Builds the hint word a client sends for request kind `kind`.
     pub fn hint_for_kind(kind: u8) -> u64 {
-        (kind as u64) << HINT_KIND_SHIFT
+        kind as u64
     }
 
     /// The request kind chosen by the client.
     pub fn kind(&self) -> u8 {
-        (self.hint >> HINT_KIND_SHIFT) as u8
+        kind_of(self.hint)
     }
 
     /// The priority class the server reported tagging the handler thread with
-    /// (see `HINT_CLASS_IGNORED`); the scheduler uses it only under a
-    /// class-aware policy.
+    /// (see `HINT_CLASS_IGNORED`).
     pub fn class_tagged(&self) -> u8 {
         (self.hint >> HINT_CLASS_SHIFT) as u8
     }
 
     /// Records, on the server, which class the handler thread was tagged with.
     pub fn set_class_tagged(&mut self, class: u8) {
-        self.hint &= !(0xffu64 << HINT_CLASS_SHIFT);
-        self.hint |= (class as u64) << HINT_CLASS_SHIFT;
+        self.hint = with_class(self.hint, class);
     }
 
     /// Reads the request kind straight from a serialized payload, without
     /// decoding the rest (used by the UDP classifier, which must be cheap).
     pub fn kind_from_wire(buf: &[u8]) -> Option<u8> {
         let w: [u8; 8] = buf.get(HINT_OFFSET..HINT_OFFSET + 8)?.try_into().ok()?;
-        Some((u64::from_be_bytes(w) >> HINT_KIND_SHIFT) as u8)
+        Some(kind_of(u64::from_be_bytes(w)))
     }
 
     /// Sets the tagged-class field directly in a serialized payload.
     pub fn set_class_tagged_on_wire(buf: &mut [u8], class: u8) {
         if let Some(w) = buf.get_mut(HINT_OFFSET..HINT_OFFSET + 8) {
-            let mut h = u64::from_be_bytes((&*w).try_into().unwrap());
-            h &= !(0xffu64 << HINT_CLASS_SHIFT);
-            h |= (class as u64) << HINT_CLASS_SHIFT;
-            w.copy_from_slice(&h.to_be_bytes());
+            let h = u64::from_be_bytes((&*w).try_into().unwrap());
+            w.copy_from_slice(&with_class(h, class).to_be_bytes());
         }
     }
 
