@@ -239,7 +239,7 @@ impl LoadgenProtocol for MemcachedProtocol {
         &self,
         mut sock: &Connection,
         buf: &mut Buffer,
-    ) -> io::Result<(usize, u64, Option<u8>)> {
+    ) -> io::Result<crate::Response> {
         let scratch = buf.get_empty_buf();
         let hdr = match self.tport {
             Transport::Udp => {
@@ -269,6 +269,6 @@ impl LoadgenProtocol for MemcachedProtocol {
                 format!("Not NoError {}", hdr.vbucket_id_or_status),
             ));
         }
-        Ok((0, hdr.cas, None))
+        Ok((0, hdr.cas, None, None))
     }
 }
