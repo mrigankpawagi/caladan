@@ -19,15 +19,31 @@ typedef struct thread thread_t;
 /*
  * Scheduling hints (optional, per thread)
  *
- * A thread may carry any subset of these. A zero-initialized struct means
- * "no hints", which schedules exactly like a thread that never set any.
+ * A zeroed struct means NORMAL with no deadline or service time. A new
+ * thread inherits its creator's class (not deadline/service), except that
+ * threads created by runtime threads start NORMAL.
+ *
+ * With CONFIG_THREAD_HINTS=y, once any thread is given a non-NORMAL class,
+ * each kthread runs its own runqueue in class order: runtime helper
+ * threads, then HIGH and runtime service threads, then NORMAL, then LOW;
+ * FIFO within a class. Until then runqueues are plain FIFO.
+ *
+ * Limitations:
+ *  - Per kthread and non-preemptive: a running thread is not interrupted,
+ *    work stealing ignores class, and threads in other kthreads' queues or
+ *    in the overflow list are not considered.
+ *  - LOW threads can starve (they still count as queued work for core
+ *    allocation).
+ *  - No priority inheritance; a HIGH thread yielding while it waits on a
+ *    lower-class thread on the same kthread can livelock.
+ *  - deadline_us and service_us are stored but do not yet affect order.
  */
 
 /* priority classes; NORMAL is 0 so that a zeroed hint struct is the default */
 enum {
-	THREAD_PRIO_NORMAL = 0,	/* default: FIFO by wake time, as before */
+	THREAD_PRIO_NORMAL = 0,	/* default: FIFO by wake time */
 	THREAD_PRIO_HIGH,	/* runs before NORMAL and LOW */
-	THREAD_PRIO_LOW,	/* runs only when nothing else is runnable */
+	THREAD_PRIO_LOW,	/* runs after HIGH and NORMAL on the same kthread */
 	THREAD_PRIO_NR_USER,	/* number of classes an application may set */
 	THREAD_PRIO_SOFTIRQ = THREAD_PRIO_NR_USER, /* internal: runtime helper threads */
 	THREAD_PRIO_NR,
@@ -46,7 +62,9 @@ struct thread {
 	bool	main_thread:1;
 	bool	has_fsbase:1;
 	bool	thread_ready:1;
-	bool	hinted:1;	/* true if prio_class != NORMAL or a deadline is set */
+	/* application hints: a non-NORMAL class or a deadline (set by thread_set_hints) */
+	bool	hinted:1;
+	bool	runtime_thread:1; /* runtime helper or service thread */
 	bool	thread_running;
 	atomic8_t	interrupt_state;
 	uint8_t		prio_class;	/* THREAD_PRIO_* (incl. SOFTIRQ) */
