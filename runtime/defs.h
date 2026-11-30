@@ -735,13 +735,12 @@ extern int cfg_load(const char *path);
 /* internal runtime scheduling functions */
 extern void sched_start(void) __noreturn;
 extern int thread_spawn_main(thread_fn_t fn, void *arg);
+extern int thread_spawn_runtime(thread_fn_t fn, void *arg);
 extern void thread_cede(void);
 extern void thread_ready_locked(thread_t *th);
 extern void thread_ready_head_locked(thread_t *th);
 extern void thread_mark_softirq(thread_t *th);
 extern void thread_mark_runtime(thread_t *th);
-extern int thread_spawn_runtime(thread_fn_t fn, void *arg);
-extern bool sched_hints_seen;
 
 /**
  * thread_is_hinted - true if @th carries scheduling hints. Compiles to false
