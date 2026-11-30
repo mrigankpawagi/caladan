@@ -20,6 +20,9 @@ the W1 knee.
         results/numbers-<session>.md: the numbers REPORT.md cites that no table
         states (A/A tests, the mean-wait check by kind of cell, +rx per kind,
         W3's conserved mean wait, timing outliers, the in-run pick cost, W5 burst)
+  ./v2.py --recheck <workload> <session>
+        results/<workload>/<session>/recheck.md: each configuration X against
+        old:X, the same configuration on the measured code (RECHECK.md)
   ./v2.py --brackets w1-overhead <session>
         prints, per configuration, the stage-2 levels of the W1 knee search (a
         10k grid inside the stage-1 bracket), for run.py --rps
@@ -184,14 +187,12 @@ def compare(c1, c2, sload, top_ratio):
     return {"higher": "worse", "lower": "better"}.get(v, v), "p99/SLO at top load", rr
 
 
-def analyze_workload(wid, session, variant=None):
-    d, meta, spec, rows, segs, ctr = load_session(wid, session, variant)
-    if variant:
-        spec = dict(spec, **spec.get("variants", {}).get(variant, {}))
-    cal = meta["calibration"]
+def config_metrics(spec, rows):
+    """Per-configuration cells of a session: p99, mean and min latency by
+    (config, kind, rho) and repeat, SLO-load per repeat, and the worst
+    scored p99/SLO at the top load per repeat."""
     kinds = {k["name"]: k for k in spec["kinds"]}
     scored = [n for n, k in kinds.items() if k.get("scored")]
-    price = [n for n, k in kinds.items() if not k.get("scored")]
     grid = sorted(set(float(r["rho"]) for r in rows if r["rho"]))
     configs = order(set(r["policy"] for r in rows))
     reps = sorted(set(int(r["repeat"]) for r in rows))
@@ -212,10 +213,6 @@ def analyze_workload(wid, session, variant=None):
         mean[key][int(r["repeat"])] = fnum(r["mean"])
         p0[key][int(r["repeat"])] = fnum(r["p0"])
 
-    def med(dct):
-        xs = [x for x in dct.values() if x is not None]
-        return statistics.median(xs) if xs else None
-
     # SLO-load per config and repeat
     sload = {}
     for c in configs:
@@ -231,12 +228,6 @@ def analyze_workload(wid, session, variant=None):
                 per[rep] = slo_load(pts, grid)
         sload[c] = per
 
-    out = ["# %s%s, session %s" % (wid, " (%s)" % variant if variant else "", session), "",
-           spec.get("title", ""), "",
-           "Scored kinds: %s (SLO %s). Price: %s. %d repeats; configurations in ladder order."
-           % (", ".join(scored), ", ".join("%s %d us" % (n, kinds[n]["slo_us"]) for n in scored),
-              ", ".join(price) or "none", len(reps)), ""]
-
     top = grid[-1]
     top_ratio = {}
     for c in configs:
@@ -246,6 +237,32 @@ def analyze_workload(wid, session, variant=None):
             if all(v is not None for v in vals):
                 per[rep] = max(v / kinds[n]["slo_us"] for n, v in zip(scored, vals))
         top_ratio[c] = per
+    return dict(kinds=kinds, scored=scored, grid=grid, configs=configs, reps=reps, p99=p99,
+                mean=mean, p0=p0, sload=sload, top_ratio=top_ratio)
+
+
+def analyze_workload(wid, session, variant=None):
+    d, meta, spec, rows, segs, ctr = load_session(wid, session, variant)
+    if variant:
+        spec = dict(spec, **spec.get("variants", {}).get(variant, {}))
+    cal = meta["calibration"]
+    m = config_metrics(spec, rows)
+    kinds, scored, grid, configs, reps = (m["kinds"], m["scored"], m["grid"], m["configs"],
+                                          m["reps"])
+    p99, mean, p0, sload, top_ratio = m["p99"], m["mean"], m["p0"], m["sload"], m["top_ratio"]
+    price = [n for n, k in kinds.items() if not k.get("scored")]
+    top = grid[-1]
+
+    def med(dct):
+        xs = [x for x in dct.values() if x is not None]
+        return statistics.median(xs) if xs else None
+
+    out = ["# %s%s, session %s" % (wid, " (%s)" % variant if variant else "", session), "",
+           spec.get("title", ""), "",
+           "Scored kinds: %s (SLO %s). Price: %s. %d repeats; configurations in ladder order."
+           % (", ".join(scored), ", ".join("%s %d us" % (n, kinds[n]["slo_us"]) for n in scored),
+              ", ".join(price) or "none", len(reps)), ""]
+
     out += ["## SLO-load", "",
             "Highest rho at which every scored kind's p99 <= its SLO, per repeat (>= means it "
             "never crossed within the grid). Compared by the paired rule; when the SLO-load "
@@ -1066,12 +1083,147 @@ def numbers(session, cost_session, rerun_session, diag_session):
     print("\n".join(out))
 
 
+def recheck(wid, session, ref="v2", bound=70.0):
+    """RECHECK.md: each configuration X against old:X (the same configuration
+    on the measured code) in one session. W2b/W3: the paired rule on
+    SLO-load (compare, with its tie-break) and, for every pair, on the worst
+    scored p99/SLO at the top load; W1: the knee, tie within one 10 k step.
+    Then the session `ref`'s numbers, for description only.
+    Writes results/<wid>/<session>/recheck.md."""
+    d, meta, spec, rows, segs, ctr = load_session(wid, session)
+    configs = order(set(r["policy"] for r in rows))
+    pairs = [c for c in configs if not c.startswith("old:") and "old:" + c in configs]
+    out = ["# %s, session %s: new code against old (RECHECK.md)" % (wid, session), "",
+           "old = %s; new = %s. Ratios are new/old per repeat."
+           % (", ".join(sorted(set((r.get("old_sha") or "")[:10] for r in meta["runs"]) - {""})),
+              ", ".join(sorted(set(r["code_sha"][:10] for r in meta["runs"])))), ""]
+    _, _, rspec, rrows, _, _ = load_session(wid, ref)
+    if wid == "w1-overhead":
+        def caps(rows_):
+            ok = knee_levels(rows_, bound)
+            grid = sorted(set(int(r["load_rps"]) for r in rows_))
+            res = {}
+            for c in set(r["policy"] for r in rows_):
+                passing = [g for g in grid if ok.get((c, g)) and all(ok[(c, g)].values())]
+                res[c] = max(passing) if passing else None
+            return res
+        cap, rcap = caps(rows), caps(rrows)
+        out += ["Knee: highest offered load at which every repeat has zero drops and p99 <= "
+                "%d us. Tie if new and old are within one 10 k step; different if two or more "
+                "steps apart." % bound, "",
+                "| config | new knee | old knee | new - old | verdict | %s knee (descriptive) |"
+                % ref, "|---|---|---|---|---|---|"]
+        for c in pairs:
+            a, b = cap.get(c), cap.get("old:" + c)
+            if a is None or b is None:
+                v, diff = "n/a", "-"
+            else:
+                steps = abs(a - b) / 10000
+                v = "tie" if steps <= 1 else "different (new %s)" % ("higher" if a > b else
+                                                                     "lower")
+                diff = "%+d k (%+.1f%%)" % ((a - b) / 1000, (a - b) / b * 100)
+            f = lambda x: "%.2fM" % (x / 1e6) if x else "-"
+            out.append("| %s | %s | %s | %s | %s | %s |" % (c, f(a), f(b), diff, v,
+                                                             f(rcap.get(c))))
+    else:
+        m = config_metrics(spec, rows)
+        rm = config_metrics(rspec, rrows)
+        sload, top_ratio = m["sload"], m["top_ratio"]
+        fmt_sl = lambda per: ", ".join("%s%.2f" % (cz, v) for v, cz in
+                                       (per[k] for k in sorted(per))) if per else "-"
+        fmt_tr = lambda per: ", ".join("%.2f" % per[k] for k in sorted(per)) if per else "-"
+        name = {"better": "different (new better)", "worse": "different (new worse)",
+                "higher": "different (new worse)", "lower": "different (new better)"}
+        p99, mean = m["p99"], m["mean"]
+        med = lambda dct: statistics.median(dct.values()) if dct else None
+        # primary (amendment 1): every kind's p99 and mean at every level, paired
+        out += ["## Primary: every kind's p99 and mean at every level", "",
+                "Per-repeat ratios new/old; tie if all within +-5%, different if all beyond "
+                "on the same side, otherwise inconclusive. Values are medians of repeats (us).",
+                ""]
+        tally = defaultdict(lambda: defaultdict(int))
+        for c in pairs:
+            o = "old:" + c
+            out += ["### %s" % c, "",
+                    "| rho | kind | p99 new | p99 old | p99 ratios | p99 | mean new | mean old "
+                    "| mean ratios | mean |", "|---|---|---|---|---|---|---|---|---|---|"]
+            for rho in m["grid"]:
+                for n in m["kinds"]:
+                    cells = []
+                    for dd in (p99, mean):
+                        a_, b_ = dd[(c, n, rho)], dd[(o, n, rho)]
+                        v, rr = paired(a_, b_)
+                        v = name.get(v, v)
+                        tally[c][v] += 1
+                        tally["all"][v] += 1
+                        cells += ["%.1f" % med(a_) if a_ else "-", "%.1f" % med(b_) if b_ else "-",
+                                  ", ".join("%.3f" % x for x in rr), v]
+                    out.append("| %.2f | %s | %s |" % (rho, n, " | ".join(cells)))
+            out.append("")
+        out += ["Primary tally (cells): " + "; ".join(
+            "%s: %s" % (c, ", ".join("%s %d" % (k, v) for k, v in sorted(tally[c].items())))
+            for c in pairs + ["all"]), ""]
+        # throughput per level
+        sent, ans = defaultdict(list), defaultdict(list)
+        for r in rows:
+            if r["group"] == "all" and r["rho"] and fnum(r.get("sent_rps")):
+                key = (r["policy"], float(r["rho"]))
+                sent[key].append(fnum(r["sent_rps"]) / fnum(r["load_rps"]))
+                if fnum(r.get("resp_rps")) is not None:
+                    ans[key].append(fnum(r["resp_rps"]) / fnum(r["sent_rps"]))
+        out += ["## Throughput per level", "",
+                "sent/offered and answered/sent, medians of repeats, new / old.", "",
+                "| config | " + " | ".join("%.2f" % g for g in m["grid"]) + " |",
+                "|---|" + "---|" * len(m["grid"])]
+        pct = lambda xs: "%.1f%%" % (100 * statistics.median(xs)) if xs else "-"
+        for c in pairs:
+            o = "old:" + c
+            out.append("| %s | %s |" % (c, " | ".join(
+                "%s / %s; %s / %s" % (pct(sent[(c, g)]), pct(sent[(o, g)]), pct(ans[(c, g)]),
+                                      pct(ans[(o, g)])) for g in m["grid"])))
+        out.append("")
+        out += ["## Secondary: SLO-load (the study's rule, with its tie-break) and the worst "
+                "scored p99/SLO at rho %.2f, paired, for every pair" % m["grid"][-1], "",
+                "| config | SLO-load new | SLO-load old | SLO-load rule | p99/SLO at top new | "
+                "p99/SLO at top old | secondary |", "|---|---|---|---|---|---|---|"]
+        for c in pairs:
+            o = "old:" + c
+            v, basis, rr = compare(c, o, sload, top_ratio)
+            v2_, rr2 = paired(top_ratio.get(c, {}), top_ratio.get(o, {}))
+            out.append("| %s | %s | %s | %s on %s (%s) | %s | %s | %s (%s) |" % (
+                c, fmt_sl(sload.get(c)), fmt_sl(sload.get(o)), name.get(v, v), basis,
+                ", ".join("%.3f" % x for x in rr), fmt_tr(top_ratio.get(c)),
+                fmt_tr(top_ratio.get(o)), name.get(v2_, v2_),
+                ", ".join("%.3f" % x for x in rr2)))
+        out.append("")
+        out += ["## Descriptive: medians against session %s (another node, hp070; not part "
+                "of the test)" % ref, "",
+                "| config | SLO-load %s | new | old | p99/SLO at top %s | new | old |" % (ref, ref),
+                "|---|---|---|---|---|---|---|"]
+        def msl(per):
+            if not per:
+                return "-"
+            cens = set(cz for _, cz in per.values())
+            return "%s%.2f" % (">=" if cens == {">="} else "",
+                               statistics.median(v for v, _ in per.values()))
+        mtr = lambda per: "%.2f" % statistics.median(per.values()) if per else "-"
+        for c in pairs:
+            out.append("| %s | %s | %s | %s | %s | %s | %s |" % (
+                c, msl(rm["sload"].get(c)), msl(sload.get(c)), msl(sload.get("old:" + c)),
+                mtr(rm["top_ratio"].get(c)), mtr(top_ratio.get(c)),
+                mtr(top_ratio.get("old:" + c))))
+    out.append("")
+    open(os.path.join(d, "recheck.md"), "w").write("\n".join(out))
+    print("\n".join(out))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("args", nargs="+")
     ap.add_argument("--variant")
     ap.add_argument("--knee", action="store_true")
+    ap.add_argument("--recheck", action="store_true")
     ap.add_argument("--brackets", action="store_true")
     ap.add_argument("--scorecard", action="store_true")
     ap.add_argument("--split", help="kind for the time-split figure")
@@ -1082,6 +1234,9 @@ def main():
     a = ap.parse_args()
     if a.numbers:
         numbers(a.args[0], a.cost_session, a.rerun_session, a.diag_session)
+        return
+    if a.recheck:
+        recheck(*a.args)
         return
     if a.knee:
         knee(*a.args)
