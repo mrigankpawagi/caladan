@@ -4,7 +4,10 @@ rule, price, mean waits against predictions, per-request time split, and
 the W1 knee.
 
   ./v2.py <workload> <session> [--variant V]
-        results/<workload>/<session>/tables[-V].md and plots/v2-<workload>-<session>[-V].png
+        results/<workload>/<session>/tables[-V].md (SLO-load, p99 and mean waits at
+        rho >= 0.8, price, time split, mean-wait check), perkind[-V].md (p99, mean
+        latency and throughput per kind at rho 0.8 and 0.9) and
+        plots/v2-<workload>-<session>[-V].png
   ./v2.py --split <kind> <workload> <session> [--variant V]
         plots/v2-<workload>-<session>[-V]-split.png: where <kind>'s time goes at the top load
   ./v2.py --scorecard <session>
@@ -12,6 +15,11 @@ the W1 knee.
         workloads but W1 and W5), then prints the A/A spread table
   ./v2.py --knee w1-overhead <session>
         results/w1-overhead/<session>/knee.md: the W1 capacity table
+  ./v2.py --numbers <session> [--cost-session v2cost] [--rerun-session v2b]
+                                [--diag-session diag]
+        results/numbers-<session>.md: the numbers REPORT.md cites that no table
+        states (A/A tests, the mean-wait check by kind of cell, +rx per kind,
+        W3's conserved mean wait, timing outliers, the in-run pick cost, W5 burst)
   ./v2.py --brackets w1-overhead <session>
         prints, per configuration, the stage-2 levels of the W1 knee search (a
         10k grid inside the stage-1 bracket), for run.py --rps
@@ -328,8 +336,12 @@ def analyze_workload(wid, session, variant=None):
     out += delta_wait_table(wid, spec, cal, rows, segs)
     out.append("")
     name = "%s-%s%s" % (wid, session, "-" + variant if variant else "")
-    open(os.path.join(d, "tables%s.md" % ("-" + variant if variant else "")), "w").write(
-        "\n".join(out) + "\n")
+    suffix = "-" + variant if variant else ""
+    with open(os.path.join(d, "tables%s.md" % suffix), "w") as f:
+        f.write("\n".join(out) + "\n")
+    with open(os.path.join(d, "perkind%s.md" % suffix), "w") as f:
+        f.write("\n".join(perkind_table(wid, session, variant, spec, rows, configs, grid))
+                + "\n")
     plot_workload(name, spec, kinds, scored, configs, grid, p99, sload, segs)
     return {"sload": sload, "configs": configs, "scored": scored, "top_ratio": top_ratio}
 
@@ -340,6 +352,65 @@ def savefig(fig, name):
     fig.savefig(os.path.join(HERE, "plots", name + ".png"), dpi=150,
                 facecolor=fig.get_facecolor(), bbox_inches="tight")
     plt.close(fig)
+
+
+def perkind_table(wid, session, variant, spec, rows, configs, grid, loads=(0.8, 0.9)):
+    """Per configuration at each of `loads`: the rate the client sent, the
+    share of it answered, and every kind's p99 and mean latency (medians of
+    repeats); then the range of sent/offered and answered/sent over every
+    run and load."""
+    kinds = [k["name"] for k in spec["kinds"]]
+    cell = defaultdict(list)
+    for r in rows:
+        if r["rho"]:
+            cell[(r["policy"], float(r["rho"]), r["group"])].append(r)
+
+    def med(xs):
+        xs = [x for x in xs if x is not None]
+        return statistics.median(xs) if xs else None
+
+    out = ["# %s%s, session %s: latency per kind and throughput" % (
+        wid, " (%s)" % variant if variant else "", session), "",
+           "Medians of repeats. sent = requests per second the client sent; answered = "
+           "responses / requests sent; p99 and mean latency in us.", ""]
+    for rho in [x for x in loads if x in grid]:
+        offered = med([fnum(r["load_rps"]) for c in configs
+                       for r in cell[(c, rho, "all")]])
+        out += ["## rho = %.2f (offered %.0f req/s)" % (rho, offered), "",
+                "| config | sent | answered | " + " | ".join(
+                    "%s p99 | %s mean" % (n, n) for n in kinds) + " |",
+                "|---|---|---|" + "---|---|" * len(kinds)]
+        for c in configs:
+            al = cell[(c, rho, "all")]
+            if not al:
+                continue
+            failed = sum(int(r.get("failed") or 0) for r in al)
+            sent = med([fnum(r["sent_rps"]) for r in al])
+            ans = med([fnum(r["resp_rps"]) / fnum(r["sent_rps"]) for r in al
+                       if fnum(r["sent_rps"]) and fnum(r["resp_rps"]) is not None])
+            cells = []
+            for n in kinds:
+                ks = cell[(c, rho, "kind:" + n)]
+                p = med([fnum(r["p99"]) if fnum(r["p99"]) is not None else math.inf
+                         for r in ks])
+                m = med([fnum(r["mean"]) for r in ks])
+                cells += ["-" if p is None else "inf" if math.isinf(p) else "%.0f" % p,
+                          "-" if m is None else "%.1f" % m]
+            out.append("| %s | %s | %s%s | %s |" % (
+                c, "-" if sent is None else "%.0f" % sent,
+                "-" if ans is None else "%.1f%%" % (100 * ans),
+                " (%d failed)" % failed if failed else "", " | ".join(cells)))
+        out.append("")
+    al = [r for r in rows if r["rho"] and r["group"] == "all"]
+    so = [fnum(r["sent_rps"]) / fnum(r["load_rps"]) for r in al if fnum(r["sent_rps"])]
+    ans = [fnum(r["resp_rps"]) / fnum(r["sent_rps"]) for r in al
+           if fnum(r["sent_rps"]) and fnum(r["resp_rps"]) is not None]
+    failed = sum(int(r.get("failed") or 0) for r in al)
+    out.append("Over all %d runs and loads: the client sent %.1f-%.1f%% of the offered rate; "
+               "%.1f-%.1f%% of the requests sent were answered; %d levels failed." % (
+                   len(al), 100 * min(so), 100 * max(so), 100 * min(ans), 100 * max(ans),
+                   failed))
+    return out
 
 
 def setup_axes(ax):
@@ -692,6 +763,288 @@ def knee_brackets(wid, session, bound=70.0):
     return out
 
 
+def aa_comparisons(wid, rows, spec, loads=(0.8, 0.85, 0.9)):
+    """A/A tests: every pair of configurations identical by construction,
+    on every kind's p99, at each of `loads`, under the paired rule. Returns
+    (verdict, ratios, rho) per comparison."""
+    p99 = defaultdict(dict)
+    for r in rows:
+        if r["rho"] and r["group"].startswith("kind:"):
+            v = fnum(r["p99"])
+            p99[(r["policy"], r["group"][5:], float(r["rho"]))][int(r["repeat"])] = (
+                math.inf if v is None else v)
+    out = []
+    for group in CONSTRUCTION_TIES.get(wid, []):
+        for i, a in enumerate(group):
+            for b in group[i + 1:]:
+                for k in spec["kinds"]:
+                    for rho in loads:
+                        v, rr = paired(p99[(a, k["name"], rho)], p99[(b, k["name"], rho)])
+                        out.append((v, rr, rho))
+    return out
+
+
+def numbers(session, cost_session, rerun_session, diag_session):
+    """results/numbers-<session>.md: the numbers REPORT.md cites that no
+    table states directly."""
+    out = ["# Numbers cited in REPORT.md (v2.py --numbers, session %s)" % session, ""]
+
+    # 1. A/A tests
+    allc = []
+    for wid, _ in WORKLOAD_ORDER:
+        d, meta, spec, rows, segs, ctr = load_session(wid, session)
+        allc += [(wid,) + c for c in aa_comparisons(wid, rows, spec)]
+    cnt = defaultdict(int)
+    for c in allc:
+        cnt[c[1]] += 1
+    r09 = [x for c in allc if c[3] == 0.9 for x in c[2]]
+    out += ["## A/A tests", "",
+            "Every pair of configurations identical by construction (CONSTRUCTION_TIES), on "
+            "every kind's p99, at rho 0.8, 0.85 and 0.9, under the paired rule.", "",
+            "- comparisons: %d; %s" % (len(allc), ", ".join(
+                "%s %d" % (v, cnt[v]) for v in ("tie", "inconclusive", "higher", "lower", "n/a")
+                if cnt[v])),
+            "- paired ratios at rho 0.9 (later configuration over earlier, in "
+            "CONSTRUCTION_TIES order): %.2f to %.2f" % (min(r09), max(r09)), ""]
+
+    # 2. the mean-wait check, by kind of cell
+    out += ["## Mean-wait check, by kind of cell (policies without +rx)", "",
+            "measured / pooled = measured dwait over the pooled prediction. fifo-like = fifo "
+            "and configurations tied with it by construction; favoured / deferred = kinds the "
+            "policy is predicted to make wait less / more than fifo does.", "",
+            "| workload | cells | role | passing | measured / pooled | above per-core bound |",
+            "|---|---|---|---|---|---|"]
+    tot, ok = 0, 0
+    for wid, _ in WORKLOAD_ORDER:
+        d, meta, spec, rows, segs, ctr = load_session(wid, session)
+        cells = [x for x in delta_wait_cells(wid, spec, meta["calibration"], rows, segs)
+                 if x["m"] is not None and not x["rx"]]
+        tot += len(cells)
+        ok += sum(x["ok"] for x in cells)
+        for role in ("fifo-like", "favoured", "deferred", "unchanged"):
+            xs = [x for x in cells if x["role"] == role]
+            if not xs:
+                continue
+            q = [x["m"] / x["lo"] for x in xs]
+            out.append("| %s | %d | %s | %d | %.2f to %.2f | %d |" % (
+                wid, len(xs), role, sum(x["ok"] for x in xs), min(q), max(q),
+                sum(x["m"] > max(x["lo"], x["hi"]) for x in xs)))
+            passing = ["%s %s %.2f" % (x["config"], x["kind"], x["rho"]) for x in xs if x["ok"]]
+            if passing and role != "deferred":
+                out.append("| | | passing: %s | | | |" % "; ".join(passing))
+    out += ["", "Total: %d of %d cells pass." % (ok, tot), ""]
+
+    # 3. what +rx does to each kind's p99, and W3's conserved mean wait
+    out += ["## +rx against the same policy without it, per kind, at rho 0.9", "",
+            "Per-repeat paired ratios p99(X+rx) / p99(X), and the paired rule's verdict.", "",
+            "| workload | policy X | kind | scored | ratios | verdict |", "|---|---|---|---|---|---|"]
+    rxv, rxn = defaultdict(list), defaultdict(int)
+    for wid, _ in WORKLOAD_ORDER:
+        d, meta, spec, rows, segs, ctr = load_session(wid, session)
+        p99 = defaultdict(dict)
+        for r in rows:
+            if r["rho"] and float(r["rho"]) == 0.9 and r["group"].startswith("kind:"):
+                v = fnum(r["p99"])
+                p99[(r["policy"], r["group"][5:])][int(r["repeat"])] = math.inf if v is None else v
+        configs = order(set(r["policy"] for r in rows))
+        for c in [c for c in configs if c + "+rx" in configs]:
+            for k in spec["kinds"]:
+                v, rr = paired(p99[(c + "+rx", k["name"])], p99[(c, k["name"])])
+                out.append("| %s | %s | %s | %s | %s | %s |" % (
+                    wid, c, k["name"], "yes" if k.get("scored") else "no",
+                    ", ".join("%.3f" % x for x in rr), v))
+                rxv[{"lower": "lower", "higher": "higher"}.get(v, "tie or inconclusive")] += rr
+                rxn[{"lower": "lower", "higher": "higher"}.get(v, "tie or inconclusive")] += 1
+    out.append("")
+    for v in ("lower", "higher", "tie or inconclusive"):
+        if rxn[v]:
+            out.append("- %s: %d cells, per-repeat ratios %.3f to %.3f" % (
+                v, rxn[v], min(rxv[v]), max(rxv[v])))
+    out.append("")
+    try:
+        d, meta, spec, rows, segs, ctr = load_session("w3-deadlines", session)
+        w = {k["name"]: k["weight"] for k in spec["kinds"]}
+        wait = defaultdict(list)
+        for r in rows:
+            if r["rho"] and r["group"].startswith("kind:") and fnum(r["mean"]) is not None:
+                wait[(r["policy"], float(r["rho"]), r["group"][5:])].append(
+                    fnum(r["mean"]) - fnum(r["p0"]))
+        configs = order(set(r["policy"] for r in rows))
+        grid = sorted(set(float(r["rho"]) for r in rows if r["rho"]))
+
+        def mw(c, rho):
+            return sum(w[n] * statistics.median(wait[(c, rho, n)]) for n in w) / sum(w.values())
+        dev, devrx = [], []
+        for c in configs:
+            ref = "fifo+rx" if "+rx" in c else "fifo"
+            for rho in grid:
+                (devrx if "+rx" in c else dev).append((mw(c, rho) / mw(ref, rho) - 1, c, rho))
+        out += ["## W3: mean wait across orders (Kleinrock's conservation law)", "",
+                "Request-weighted mean wait (mean minus min latency, median of repeats per kind) "
+                "of each configuration against fifo's (fifo+rx's for +rx configurations), at "
+                "every load.", "",
+                "- without +rx: %+.1f%% to %+.1f%% (at rho 0.9: %+.1f%% to %+.1f%%)" % (
+                    100 * min(dev)[0], 100 * max(dev)[0],
+                    100 * min(x for x in dev if x[2] == 0.9)[0],
+                    100 * max(x for x in dev if x[2] == 0.9)[0]),
+                "- with +rx: %+.1f%% to %+.1f%% (at rho 0.9: %+.1f%% to %+.1f%%)" % (
+                    100 * min(devrx)[0], 100 * max(devrx)[0],
+                    100 * min(x for x in devrx if x[2] == 0.9)[0],
+                    100 * max(x for x in devrx if x[2] == 0.9)[0]), ""]
+    except FileNotFoundError:
+        pass
+
+    # 4. timing outliers in the per-request split
+    n = bad = 0
+    worst = 0.0
+    for wid in [w for w, _ in WORKLOAD_ORDER] + ["w5-cores"]:
+        d, meta, spec, rows, segs, ctr = load_session(wid, session)
+        for x in segs:
+            if x["part"] != "mean" or x.get("variant") == "burst":
+                continue
+            n += 1
+            e = fnum(x.get("tscerr_max")) or 0
+            if e > 5:
+                bad += 1
+                worst = max(worst, e)
+    out += ["## Timing outliers", "",
+            "Segments rows (one per configuration, load, kind and repeat) of W2a, W2b, W3, W4, "
+            "W6 and W5 cores2/4/6, session %s, in which at least one request's server "
+            "timestamps disagree with the client's own latency by more than 5 us "
+            "(tscerr_max): %d of %d, up to %.0f us." % (session, bad, n, worst), ""]
+
+    # 5. in-run pick cost
+    try:
+        d, meta, spec, rows, segs, ctr = load_session("w2b-hol-class", cost_session)
+    except FileNotFoundError:
+        ctr = []
+    if ctr:
+        k = spec["server_kthreads"]
+        out += ["## In-run pick cost (W2b, session %s, runtime_sched_stats on)" % cost_session,
+                "", "cycles per call = pick_cycles / pick_calls (each call is timed by two "
+                "clock reads, included); threads per pick = pick_scanned / picks; CPU share = "
+                "pick_cycles / (tsc x %d kthreads)." % k, "",
+                "| config | rho | cycles per call | threads per pick | CPU share |",
+                "|---|---|---|---|---|"]
+        key, key89, tpp, cpu = [], [], [], []
+        for r in sorted(ctr, key=lambda r: (order([r["policy"]]), float(r["rho"]))):
+            calls, cyc = int(r["pick_calls"]), int(r["pick_cycles"])
+            picks = sum(int(r["pick_" + c]) for c in ("high", "normal", "low", "softirq"))
+            rho = float(r["rho"])
+            c = cyc / calls
+            t = int(r["pick_scanned"]) / picks
+            sh = cyc / (int(r["tsc"]) * k)
+            out.append("| %s | %.2f | %.1f | %.2f | %.3f%% |" % (r["policy"], rho, c, t, 100 * sh))
+            if r["policy"] != "fifo":
+                key.append(c)
+                cpu.append(sh)
+                if rho >= 0.8:
+                    key89.append(c)
+            if rho >= 0.8:
+                tpp.append(t)
+        out += ["", "- key policies: %.0f to %.0f cycles per call at rho 0.8-0.9, %.0f to %.0f "
+                "over all loads; at most %.2f%% of server CPU" % (
+                    min(key89), max(key89), min(key), max(key), 100 * max(cpu)),
+                "- threads per pick at rho 0.8-0.9: %.1f to %.1f" % (min(tpp), max(tpp)), ""]
+
+    # 6. W5 burst
+    out += ["## W5 burst (2 guaranteed + 2 burstable cores, a batch job)", "",
+            "collapsed = the level failed, a request was never answered (p99 inf), or p99 > "
+            "100 ms; healthy = not collapsed. cores = the server's cores in use, "
+            "(program_cycles + sched_cycles) / tsc. batch = the batch job's work rate "
+            "(units/s). Paired batch ratios: the policy's run against fifo's at the same load "
+            "and repeat, where both are healthy.", ""]
+    for sess in (session, rerun_session):
+        try:
+            d, meta, spec, rows, segs, ctr = load_session("w5-cores", sess, "burst")
+        except FileNotFoundError:
+            continue
+        state = {}
+        for r in rows:
+            if r["group"] == "all" and r["rho"]:
+                p = fnum(r["p99"])
+                state[(r["policy"], int(r["repeat"]), float(r["rho"]))] = (
+                    int(r.get("failed") or 0) or p is None or math.isinf(p) or p > 100000)
+        cr = {(r["policy"], int(r["repeat"]), float(r["rho"])): r for r in ctr}
+        configs = order(set(c for c, _, _ in state))
+        reps = sorted(set(rp for _, rp, _ in state))
+        hi = sorted(set(rho for _, _, rho in state if rho >= 0.6))
+        cores_at = defaultdict(list)
+        out += ["### Session %s" % sess, "",
+                "| config | collapsed at rho %s | cores at rho %s (healthy runs, range) | "
+                "batch rate vs fifo, paired (healthy pairs) |" % (
+                    "-".join("%.1f" % x for x in (hi[0], hi[-1])), ", ".join("%.1f" % x for x in hi)),
+                "|---|---|---|---|"]
+        total = 0
+        for c in configs:
+            col = [(rp, rho) for rp in reps for rho in hi if state.get((c, rp, rho), True)]
+            total += len(col)
+            cores = []
+            for rho in hi:
+                xs = [(int(cr[(c, rp, rho)]["program_cycles"]) + int(cr[(c, rp, rho)]["sched_cycles"]))
+                      / int(cr[(c, rp, rho)]["tsc"]) for rp in reps
+                      if (c, rp, rho) in cr and not state.get((c, rp, rho), True)]
+                cores_at[rho] += xs
+                cores.append("%.2f-%.2f" % (min(xs), max(xs)) if xs else "-")
+            rat = []
+            for rp in reps:
+                for rho in hi:
+                    a, b = (c, rp, rho), ("fifo", rp, rho)
+                    if (c != "fifo" and a in cr and b in cr and not state.get(a, True)
+                            and not state.get(b, True) and fnum(cr[a].get("antagonist_rate"))
+                            and fnum(cr[b].get("antagonist_rate"))):
+                        rat.append(fnum(cr[a]["antagonist_rate"]) / fnum(cr[b]["antagonist_rate"]))
+            out.append("| %s | %d/%d | %s | %s |" % (
+                c, len(col), len(reps) * len(hi), ", ".join(cores),
+                "%.3f to %.3f (%d)" % (min(rat), max(rat), len(rat)) if rat else "-"))
+        out += ["", "Collapsed runs at rho >= 0.6: %d of %d. Healthy runs' cores, all "
+                "policies: %s." % (total, len(configs) * len(reps) * len(hi), "; ".join(
+                    "%.2f-%.2f at rho %.1f" % (min(v), max(v), rho)
+                    for rho, v in sorted(cores_at.items()) if v)), ""]
+        bad = [(c, rp, rho) for (c, rp, rho), v in sorted(state.items()) if v and rho >= 0.6]
+        out += ["Collapsed runs:", "", "| config | repeat | rho | p99 (us) | cores | parks | batch |",
+                "|---|---|---|---|---|---|---|"]
+        p99s = {(r["policy"], int(r["repeat"]), float(r["rho"])): r["p99"]
+                for r in rows if r["group"] == "all" and r["rho"]}
+        for b in bad:
+            x = cr.get(b)
+            out.append("| %s | %d | %.1f | %s | %s | %s | %s |" % (
+                b[0], b[1], b[2], p99s.get(b, "not run"),
+                "%.2f" % ((int(x["program_cycles"]) + int(x["sched_cycles"])) / int(x["tsc"]))
+                if x and x.get("tsc") else "-", x["parks"] if x and x.get("parks") else "-",
+                "%.0f" % fnum(x["antagonist_rate"]) if x and fnum(x.get("antagonist_rate"))
+                else "-"))
+        out.append("")
+        lo = [fnum(cr[k]["antagonist_rate"]) for k in cr if k[2] == min(r for _, _, r in cr)
+              and fnum(cr[k].get("antagonist_rate"))]
+        if lo:
+            out += ["Batch rate at the lowest load (rho %.1f): %.0f to %.0f." % (
+                min(r for _, _, r in cr), min(lo), max(lo)), ""]
+    try:
+        d, meta, spec, rows, segs, ctr = load_session("w5-cores", diag_session, "burst")
+        cores = [(int(r["program_cycles"]) + int(r["sched_cycles"])) / int(r["tsc"]) for r in ctr]
+        rate = [fnum(r["antagonist_rate"]) for r in ctr]
+        pre = []
+        for run in sorted(os.listdir(os.path.join(d, "raw"))):
+            for fn in os.listdir(os.path.join(d, "raw", run)):
+                if fn.endswith(".iok"):
+                    pre.append(sum(int(l.split()[2]) for l in open(os.path.join(d, "raw", run, fn))
+                                   if len(l.split()) == 3 and l.split()[1] == "PREEMPT"))
+        failed = sum(1 for r in rows if r["group"] == "all" and (
+            int(r.get("failed") or 0) or fnum(r["p99"]) is None or fnum(r["p99"]) > 100000))
+        out += ["### Session %s (fifo, one level, a fresh server per run)" % diag_session, "",
+                "- runs: %d, collapsed: %d" % (len(ctr), failed),
+                "- cores: %.2f to %.2f; batch rate: %.0f to %.0f; IOKernel PREEMPT events per "
+                "run: %d to %d" % (min(cores), max(cores), min(rate), max(rate), min(pre),
+                                   max(pre)), ""]
+    except FileNotFoundError:
+        pass
+    path = os.path.join(HERE, "results", "numbers-%s.md" % session)
+    with open(path, "w") as f:
+        f.write("\n".join(out) + "\n")
+    print("\n".join(out))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("args", nargs="+")
@@ -700,7 +1053,14 @@ def main():
     ap.add_argument("--brackets", action="store_true")
     ap.add_argument("--scorecard", action="store_true")
     ap.add_argument("--split", help="kind for the time-split figure")
+    ap.add_argument("--numbers", action="store_true")
+    ap.add_argument("--cost-session", default="v2cost")
+    ap.add_argument("--rerun-session", default="v2b")
+    ap.add_argument("--diag-session", default="diag")
     a = ap.parse_args()
+    if a.numbers:
+        numbers(a.args[0], a.cost_session, a.rerun_session, a.diag_session)
+        return
     if a.knee:
         knee(*a.args)
         return
