@@ -777,6 +777,11 @@ static void thread_ready_prepare(struct kthread *k, thread_t *th)
 	/* prepare thread to be runnable */
 	th->thread_ready = true;
 	th->ready_tsc = th->enqueue_tsc = rdtsc();
+#ifdef CONFIG_SCHED_TRACE
+	th->enqueue_kthread = k - ks;
+	if (!th->rx_kthread_set)
+		th->rx_kthread = th->enqueue_kthread;
+#endif
 	if (cores_have_affinity(th->last_cpu, k->curr_cpu))
 		STAT(LOCAL_WAKES)++;
 	else
@@ -1049,6 +1054,9 @@ static __always_inline thread_t *__thread_create(void)
 	th->prio_class = (self && !self->runtime_thread) ?
 			 self->prio_class : THREAD_PRIO_NORMAL;
 	sched_key_set(th, sched_key_make(th->prio_class, 0, 0));
+#ifdef CONFIG_SCHED_TRACE
+	th->rx_kthread_set = false;
+#endif
 	preempt_enable();
 
 	th->stack = s;
@@ -1108,6 +1116,40 @@ int thread_set_hints(thread_t *th, const struct thread_hints *h)
 					 h->service_us));
 	sched_note_class(th);	/* only a class opens the gate */
 	return 0;
+}
+
+/**
+ * thread_self_sched_info - when and where the running thread was last readied
+ * @enqueue_tsc: set to the rdtsc() value when it was last made runnable
+ * @rx_kthread: set to the kthread whose RX queue its request arrived on (for
+ *              threads spawned per packet; otherwise its enqueue kthread)
+ * @enqueue_kthread: set to the kthread that made it runnable
+ * @run_kthread: set to the kthread running it now
+ *
+ * Lets a request handler report how long it waited in the runqueue, and
+ * whether its packet or its thread was stolen by another kthread. Needs a
+ * build with CONFIG_SCHED_TRACE=y; otherwise sets every output to zero.
+ *
+ * Returns 0, or -ENOTSUP without CONFIG_SCHED_TRACE.
+ */
+int thread_self_sched_info(uint64_t *enqueue_tsc, unsigned int *rx_kthread,
+			   unsigned int *enqueue_kthread, unsigned int *run_kthread)
+{
+#ifdef CONFIG_SCHED_TRACE
+	thread_t *th = thread_self();
+
+	*enqueue_tsc = th->enqueue_tsc;
+	*rx_kthread = th->rx_kthread;
+	*enqueue_kthread = th->enqueue_kthread;
+	preempt_disable();
+	*run_kthread = myk() - ks;
+	preempt_enable();
+	return 0;
+#else
+	*enqueue_tsc = 0;
+	*rx_kthread = *enqueue_kthread = *run_kthread = 0;
+	return -ENOTSUP;
+#endif
 }
 
 /**

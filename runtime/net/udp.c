@@ -839,6 +839,12 @@ static void udp_par_recv(struct trans_entry *e, struct mbuf *m)
 	d->raddr.port = ntoh16(udphdr->src_port);
 	d->release_data = m;
 
+#ifdef CONFIG_SCHED_TRACE
+	/* whose RX queue this request came from (thread_self_sched_info()) */
+	th->rx_kthread = thread_self()->rx_kthread;
+	th->rx_kthread_set = true;
+#endif
+
 	/*
 	 * Let the application classify the request before the handler thread
 	 * is queued, so its hints decide where it lands in the runqueue. The

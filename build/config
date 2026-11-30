@@ -14,3 +14,5 @@ CONFIG_SPLIT_TX=n
 CONFIG_NO_UINTR=n
 # Enable optional per-thread scheduling hints (priority class, deadline, service time)
 CONFIG_THREAD_HINTS=y
+# Record per-request scheduling data (enqueue and RX kthreads) for thread_self_sched_info()
+CONFIG_SCHED_TRACE=n
