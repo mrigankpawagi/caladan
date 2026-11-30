@@ -160,10 +160,12 @@ static uint32_t choose_edf(const struct kthread *k, uint32_t n)
  * policy as its index in this table ("sched_policy"), so entries must only
  * ever be appended.
  */
-static const struct {
+struct sched_policy {
 	const char		*name;
 	sched_choose_fn_t	choose;
-} sched_policies[] = {
+};
+
+static const struct sched_policy sched_policies[] = {
 	{ "fifo",	choose_fifo },
 	{ "prio",	choose_prio },
 	{ "prio_edf",	choose_prio_edf },

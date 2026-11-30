@@ -19,42 +19,31 @@ typedef struct thread thread_t;
 /*
  * Scheduling hints (optional, per thread)
  *
- * A thread may carry any subset of these. Setting a zero-initialized struct
- * resets a thread to NORMAL with no deadline or service time. (A thread
- * that never set hints is not always NORMAL: it inherits its creator's
- * class; see below.)
+ * A zeroed struct means NORMAL with no deadline or service time. A new
+ * thread inherits its creator's class (not deadline/service), except that
+ * threads created by runtime threads start NORMAL.
  *
- * What the scheduler does with them (CONFIG_THREAD_HINTS=y):
- *  - Nothing changes until some thread is given a class other than NORMAL
- *    (or a policy is chosen with runtime_sched_policy). Until then every
- *    runqueue is plain FIFO, as without hints; the stats report this as
- *    sched_active 0. After that,
- *    the runtime's own threads run ahead of NORMAL application threads (see
- *    the next point); this includes loopback delivery, so a flood of
- *    loopback packets creates work that runs ahead of NORMAL threads.
- *  - Each kthread then picks from its own runqueue by class: runtime helper
- *    threads, then HIGH (and the runtime's service threads), then NORMAL,
- *    then LOW; FIFO within a class. Runtime threads cannot be given hints
- *    (thread_set_hints() returns -EPERM).
- *  - It is not global and not preemptive. A running thread is never
- *    interrupted for a higher class; work stealing takes threads in queue
- *    order regardless of class; a thread waiting in another kthread's queue,
- *    or in a runqueue's overflow list (beyond 32 entries), is not seen.
- *  - A LOW thread can wait indefinitely while higher classes keep arriving.
- *    It still counts as queued work, so the IOKernel sees its queue as
- *    congested and may add cores.
- *  - There is no priority inheritance: a HIGH thread blocked on a lock held
- *    by a LOW thread waits for it. A HIGH thread that spins on thread_yield()
- *    waiting for a lower-class thread on the same kthread can livelock.
- *  - deadline_us and service_us are stored (thread_get_hints) but do not yet
- *    affect the order.
- *  - A new thread inherits its creator's class, unless the creator is a
- *    runtime thread; deadlines and service times are not inherited.
+ * With CONFIG_THREAD_HINTS=y, once any thread is given a non-NORMAL class or
+ * runtime_sched_policy is set, each kthread orders its own runqueue by the
+ * active policy. The default, prio, runs runtime helper threads, then HIGH
+ * and runtime service threads, then NORMAL, then LOW; FIFO within a class.
+ * Until then runqueues are plain FIFO (stats report sched_active 0, then 1).
+ *
+ * Limitations:
+ *  - Per kthread and non-preemptive: a running thread is not interrupted,
+ *    work stealing ignores class, and threads in other kthreads' queues or
+ *    in the overflow list are not considered.
+ *  - LOW threads can starve (they still count as queued work for core
+ *    allocation).
+ *  - No priority inheritance; a HIGH thread yielding while it waits on a
+ *    lower-class thread on the same kthread can livelock.
+ *  - deadline_us and service_us affect order only under the prio_edf,
+ *    hinted and edf policies (see runtime/sched_policy.h).
  */
 
 /* priority classes; NORMAL is 0 so that a zeroed hint struct is the default */
 enum {
-	THREAD_PRIO_NORMAL = 0,	/* default: FIFO by wake time, as before */
+	THREAD_PRIO_NORMAL = 0,	/* default: FIFO by wake time */
 	THREAD_PRIO_HIGH,	/* runs before NORMAL and LOW */
 	THREAD_PRIO_LOW,	/* runs after HIGH and NORMAL on the same kthread */
 	THREAD_PRIO_NR_USER,	/* number of classes an application may set */
@@ -75,9 +64,10 @@ struct thread {
 	bool	main_thread:1;
 	bool	has_fsbase:1;
 	bool	thread_ready:1;
-	bool	hinted:1;	/* true if prio_class != NORMAL or a deadline is set */
+	/* application hints: a non-NORMAL class or a deadline (set by thread_set_hints) */
+	bool	hinted:1;
 	bool	rx_kthread_set:1; /* rx_kthread was set when it was spawned */
-	bool	runtime:1;	/* runtime helper or service thread */
+	bool	runtime_thread:1; /* runtime helper or service thread */
 	bool	thread_running;
 	atomic8_t	interrupt_state;
 	uint8_t		prio_class;	/* THREAD_PRIO_* (incl. SOFTIRQ) */

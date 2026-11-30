@@ -447,6 +447,7 @@ int cfg_load(const char *path)
 	size_t len;
 	struct list_node *cur;
 	const struct cfg_handler *h;
+	const char *policy_note = "";
 
 	bitmap_init(parsed, handler_cnt, 0);
 
@@ -531,6 +532,10 @@ int cfg_load(const char *path)
 	}
 
 	/* log some relevant config parameters */
+#ifdef CONFIG_THREAD_HINTS
+	if (!sched_policy_active)
+		policy_note = " (plain FIFO until a thread gets a class)";
+#endif
 	log_info("cfg: provisioned %d cores "
 		 "(%d guaranteed, %d burstable, %d spinning)",
 		 maxks, guaranteedks, maxks - guaranteedks, spinks);
@@ -539,12 +544,7 @@ int cfg_load(const char *path)
 	log_info("cfg: THRESH_QD: %ld, THRESH_HT: %ld THRESH_QUANTUM: %ld",
 		 cfg_qdelay_us, cfg_ht_punish_us, cfg_quantum_us);
 	log_info("cfg: thread scheduling policy: %s%s, per-pick statistics %s",
-		 sched_policy_name(),
-#ifdef CONFIG_THREAD_HINTS
-		 sched_hints_seen ? "" : " (plain FIFO until a thread gets a class)",
-#else
-		 "",
-#endif
+		 sched_policy_name(), policy_note,
 		 sched_stats_enabled ? "on" : "off");
 	log_info("cfg: storage %s, directpath %s, transparent hugepages %s",
 #ifdef DIRECT_STORAGE

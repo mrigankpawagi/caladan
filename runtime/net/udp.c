@@ -907,7 +907,7 @@ int udp_create_spawner(struct netaddr laddr, udpspawn_fn_t fn,
  *                period after udp_destroy_spawner()
  * @s_out: a pointer to store the spawner (if successful)
  *
- * Returns 0 if successful, otherwise fail.
+ * Returns 0 if successful, otherwise a negative error code.
  */
 int udp_create_spawner_classified(struct netaddr laddr, udpspawn_fn_t fn,
 				  udpspawn_classify_fn_t classify,

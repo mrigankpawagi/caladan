@@ -86,7 +86,10 @@ impl KindMix {
         if kinds.is_empty() || kinds.len() > 255 {
             return Err("a kind mix needs between 1 and 255 kinds".to_string());
         }
-        if let Some(k) = kinds.iter().find(|k| !(k.weight.is_finite() && k.weight >= 0.0)) {
+        if let Some(k) = kinds
+            .iter()
+            .find(|k| !(k.weight.is_finite() && k.weight >= 0.0))
+        {
             return Err(format!("kind '{}' needs a finite weight >= 0", k.name));
         }
         for (i, k) in kinds.iter().enumerate() {
@@ -98,7 +101,7 @@ impl KindMix {
             }
         }
         let total: f64 = kinds.iter().map(|k| k.weight).sum();
-        if !(total > 0.0) {
+        if total <= 0.0 {
             return Err("kind weights must sum to a positive number".to_string());
         }
         let mut acc = 0.0;
@@ -118,7 +121,7 @@ impl KindMix {
         Ok(KindMix { kinds, cdf })
     }
 
-    /// A mix with a single kind, equivalent to the old single-distribution mode.
+    /// A mix with a single kind, used when --kinds is not given.
     pub fn from_distribution(dist: Distribution) -> Self {
         KindMix::new(vec![KindSpec {
             name: "default".to_string(),
@@ -143,8 +146,7 @@ impl KindMix {
                 .parse()
                 .map_err(|_| format!("bad weight in '{}'", item))?;
             let deadline_us: u64 = if f.len() == 4 {
-                f[3]
-                    .parse()
+                f[3].parse()
                     .map_err(|_| format!("bad deadline in '{}'", item))?
             } else {
                 0
@@ -188,15 +190,26 @@ mod tests {
         assert_eq!(m.kinds.len(), 2);
         assert_eq!(m.kinds[0].deadline_us, 60);
         assert_eq!(m.kinds[1].deadline_us, 0);
-        for bad in ["a/constant:1", "/constant:1/1", "a b/constant:1/1", "a/constant:1/1,a/constant:1/1",
-                    "a/constant:1/0", "a/constant:1/-1", "a/constant:1/nan", "a/constant:1/1/x"] {
+        for bad in [
+            "a/constant:1",
+            "/constant:1/1",
+            "a b/constant:1/1",
+            "a/constant:1/1,a/constant:1/1",
+            "a/constant:1/0",
+            "a/constant:1/-1",
+            "a/constant:1/nan",
+            "a/constant:1/1/x",
+        ] {
             assert!(KindMix::parse(bad).is_err(), "accepted '{}'", bad);
         }
     }
 
     #[test]
     fn never_samples_zero_weight_kinds() {
-        let m = KindMix::parse("z0/constant:1/0,a/constant:1/1,z1/constant:1/0,b/constant:1/3,z2/constant:1/0").unwrap();
+        let m = KindMix::parse(
+            "z0/constant:1/0,a/constant:1/1,z1/constant:1/0,b/constant:1/3,z2/constant:1/0",
+        )
+        .unwrap();
         let mut rng = rand::rngs::StdRng::seed_from_u64(1);
         let mut n = [0usize; 5];
         for _ in 0..40000 {

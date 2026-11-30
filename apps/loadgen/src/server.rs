@@ -11,11 +11,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use crate::hintmap::HintMap;
+use crate::payload::Stamps;
 use crate::payload::HINT_CLASS_IGNORED;
 use crate::Connection;
 use crate::FakeWorker;
 use crate::Payload;
-use crate::payload::Stamps;
 use crate::KBUFSIZE;
 use crate::PAYLOAD_SIZE;
 
@@ -25,8 +25,10 @@ pub enum ServerHints {
     /// Do not apply hints; replies report HINT_CLASS_IGNORED. Also used for
     /// the Linux backend, which has no Caladan runtime.
     Ignore,
-    /// Apply hints from the map by request kind; replies report the class the
-    /// runtime holds for the handler thread.
+    /// Apply no hints, but replies report the class the runtime holds for
+    /// the handler thread (no --hintmap, or one that maps nothing).
+    ReportOnly,
+    /// Apply hints from the map by request kind, and report as ReportOnly.
     Apply(Arc<HintMap>),
 }
 
@@ -35,15 +37,17 @@ impl ServerHints {
         if config.ignore_hints || !matches!(config.backend, Backend::Runtime) {
             return ServerHints::Ignore;
         }
-        let map = config.hintmap().unwrap_or_default();
-        ServerHints::Apply(Arc::new(map))
+        match config.hintmap() {
+            Some(map) if !map.is_empty() => ServerHints::Apply(Arc::new(map)),
+            _ => ServerHints::ReportOnly,
+        }
     }
 
     fn describe(&self) -> String {
         match self {
             ServerHints::Ignore => "hints: ignored".to_string(),
-            ServerHints::Apply(m) if m.is_empty() => "hints: none mapped".to_string(),
-            ServerHints::Apply(m) => format!("hints: applying {:?}", m),
+            ServerHints::ReportOnly => "hints: none mapped".to_string(),
+            ServerHints::Apply(m) => format!("hints: applying {}", m.spec()),
         }
     }
 }
@@ -100,19 +104,18 @@ fn warn_payload_size(len: usize) {
 /// arrives. The class a reply reports is therefore the one the thread held
 /// when it woke for that request: the class of the previous request's kind
 /// on the same connection (NORMAL for the first). On TCP the class is
-/// effectively per connection.
+/// effectively per connection, and a relative deadline would be measured
+/// from the wrong request, so deadlines are rejected.
 fn socket_worker(socket: &mut Connection, worker: Arc<FakeWorker>, hints: ServerHints) {
     let mut v = vec![0; PAYLOAD_SIZE];
     let mut r = || {
         socket.read_exact(&mut v[..PAYLOAD_SIZE])?;
         let mut payload = Payload::deserialize(&mut &v[..PAYLOAD_SIZE])?;
         v.clear();
-        // The thread was woken for this request under the hints set while
-        // handling the previous one, so report those, then tag the thread for
-        // its next wakeup with this request's kind.
+        // report the class this wakeup ran with, then set the next one's
         let class = match &hints {
             ServerHints::Ignore => HINT_CLASS_IGNORED,
-            ServerHints::Apply(map) if map.is_empty() => thread::self_class(),
+            ServerHints::ReportOnly => thread::self_class(),
             ServerHints::Apply(map) => {
                 let class = thread::self_class();
                 let _ = thread::set_self_hints(&map.get(payload.kind()));
@@ -145,9 +148,7 @@ pub fn run_tcp_server(config: AppConfig) {
     let worker = config.fakeworker();
     let hints = ServerHints::from_config(&config);
     if let ServerHints::Apply(map) = &hints {
-        // on TCP a hint set while handling one request applies to the next
-        // wakeup, so a relative deadline would be measured from the wrong
-        // request; only classes and service times are meaningful
+        // see socket_worker
         if map.has_deadlines() {
             eprintln!("--hintmap deadlines are not supported with the TCP server; use UDP");
             std::process::exit(1);
@@ -184,7 +185,7 @@ extern "C" fn classify(
     let (map, data) = unsafe {
         (
             &*(arg as *const HintMap),
-            slice::from_raw_parts((*d).buf as *const u8, (*d).len as usize),
+            slice::from_raw_parts((*d).buf as *const u8, (*d).len),
         )
     };
     if let Some(kind) = Payload::kind_from_wire(data) {
@@ -239,20 +240,16 @@ pub fn run_spawner_server(addr: SocketAddrV4, workerspec: &str, hints: ServerHin
     }
 
     println!("{}", hints.describe());
-    let _s = unsafe {
-        match hints {
-            ServerHints::Ignore => {
-                SPAWNER_IGNORE_HINTS.store(true, Ordering::Relaxed);
-                UdpSpawner::new(addr, echo).unwrap()
-            }
-            ServerHints::Apply(map) if map.is_empty() => UdpSpawner::new(addr, echo).unwrap(),
-            ServerHints::Apply(map) => {
-                // the map lives as long as the server (it never exits)
-                let arg = Box::into_raw(Box::new((*map).clone())) as *mut c_void;
-                UdpSpawner::new_classified(addr, echo, classify, arg).unwrap()
-            }
+    SPAWNER_IGNORE_HINTS.store(matches!(hints, ServerHints::Ignore), Ordering::Relaxed);
+    let _s = match hints {
+        ServerHints::Ignore | ServerHints::ReportOnly => unsafe { UdpSpawner::new(addr, echo) },
+        ServerHints::Apply(map) => {
+            // the map lives as long as the server (it never exits)
+            let arg = Arc::into_raw(map) as *mut c_void;
+            unsafe { UdpSpawner::new_classified(addr, echo, classify, arg) }
         }
-    };
+    }
+    .unwrap();
 
     let wg = shenango::WaitGroup::new();
     wg.add(1);
