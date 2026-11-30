@@ -20,6 +20,11 @@ with CONFIG_THREAD_HINTS=n. Both builds set CONFIG_SCHED_TRACE=y, which the
 per-request time split (segments.csv) needs; the measured commits made the
 same stores unconditionally.
 
+For the recheck (RECHECK.md), "old:<config>" runs <config> with every binary
+(IOKernel, server and client loadgen) built from OLD_SHA, the code the v2
+sessions measured, in a third checkout (repo_old in nodes.json), so old and
+new code interleave in one session.
+
 Results go to results/<workload>/<session>/: summary.csv (one row per run,
 level and group), counters.csv (server counters per run and level),
 segments.csv (the per-request time split), raw/ (the client's result lines),
@@ -49,6 +54,8 @@ KILL = ("pkill -9 -x loadgen; pkill -9 -x loadgen-study; pkill -9 -x stress; "
 CLIENT_BIN = "apps/loadgen-study"
 POLICIES = ["fifo", "prio", "prio_edf", "hinted", "edf"]
 STOCK = "stock"  # pseudo-policy: fifo on a build with hints compiled out
+OLD = "old:"  # prefix: the configuration on OLD_SHA's build (repo_old)
+OLD_SHA = "699fc2828cfb3a9aab80757d3e5c7d082792b8ca"  # the code the v2 sessions measured (W2b, W3, W1 stage 1)
 
 
 def log(msg):
@@ -79,6 +86,8 @@ def runtime_config(ip, cfg, kthreads, policy=None, stats=False, guaranteed=None,
              "runtime_priority %s" % prio]
     if qdelay_us is not None:
         lines.append("runtime_qdelay_us %d" % qdelay_us)
+    if policy and policy.startswith(OLD):
+        policy = policy[len(OLD):]
     if policy and policy != STOCK:
         # "<policy>[+rx][+q<us>]": the policy, plus packets before the
         # runqueue and/or a different preemption quantum
@@ -149,6 +158,33 @@ def ensure_stock_build(cfg, server, sha):
                                          cfg["cargo_env"], want, repo), timeout=3600)
 
 
+def ensure_old_build(cfg, server):
+    """Builds OLD_SHA with hints on (as measured) in a third checkout on the
+    server, with its own loadgen as the client of old configurations, so
+    old and new code can be interleaved. OLD_SHA predates
+    CONFIG_SCHED_TRACE: it makes the trace stores unconditionally."""
+    repo = cfg["repo_old"]
+    want = "%s old" % OLD_SHA
+    if server.run("cat %s/.study_build 2>/dev/null" % repo, check=False).strip() == want:
+        return
+    log("building %s (old) on server in %s" % (OLD_SHA, repo))
+    server.run(
+        "set -e; [ -d %s ] || git clone -q %s %s; cd %s; "
+        "git remote set-url origin $(git -C %s remote get-url origin); git fetch -q origin; "
+        "git checkout -q -f --detach %s; "
+        "sed -i 's/^CONFIG_THREAD_HINTS=.*/CONFIG_THREAD_HINTS=y/' build/config; "
+        "[ -d deps/pcm/build ] || (cp -r %s/deps %s/ && cp -r %s/rdma-core %s/ && "
+        "cp -r %s/dpdk %s/); "
+        "make clean > /dev/null 2>&1; make -j20 > /tmp/study_make_old.log 2>&1; "
+        "make -C bindings/cc -j20 > /dev/null 2>&1; "
+        "cd apps/loadgen && touch build.rs src/main.rs; "
+        "env %s cargo build --release > /tmp/study_cargo_old.log 2>&1; "
+        "cp target/release/loadgen ../loadgen-study; "
+        "echo '%s' > %s/.study_build" % (repo, cfg["repo"], repo, repo, cfg["repo"], OLD_SHA,
+                                         cfg["repo"], repo, cfg["repo"], repo, cfg["repo"], repo,
+                                         cfg["cargo_env"], want, repo), timeout=3600)
+
+
 def pin_frequency(node):
     """Fixes the CPU clock (performance governor, no turbo); returns what it
     reads back, for the session record."""
@@ -167,11 +203,11 @@ def hosts(server, client):
     return [server] if server.ssh == client.ssh else [server, client]
 
 
-def start_iokernel(node, cfg, iok_extra):
+def start_iokernel(node, cfg, iok_extra, repo=None):
     """iok_extra: extra IOKernel arguments (--iok-extra), e.g. "stats"."""
     node.run(KILL, timeout=60, check=False)
     node.bg("cd %s && exec sudo ./iokerneld %s %s nicpci %s" % (
-        cfg["repo"], cfg["iokernel_args"], iok_extra, cfg["nic_pci"]), "/tmp/study_iok.log")
+        repo or cfg["repo"], cfg["iokernel_args"], iok_extra, cfg["nic_pci"]), "/tmp/study_iok.log")
     node.wait_for("/tmp/study_iok.log", "running dataplane", 60,
                   fail_pattern="PANIC|panic|Error|failed")
 
@@ -217,10 +253,12 @@ def load_levels(spec, cal):
 
 
 def setup(cfg, server, client, spec, policy, mode, stats, cal, iok_extra):
-    repo = cfg["repo"]
+    repo, iok_repo = cfg["repo"], cfg["repo"]
     if policy == STOCK:
         repo, mode, stats = cfg["repo_stock"], "ignore", False
-    parallel(lambda n: start_iokernel(n, cfg, iok_extra), hosts(server, client))
+    if policy.startswith(OLD):
+        repo = iok_repo = cfg["repo_old"]
+    parallel(lambda n: start_iokernel(n, cfg, iok_extra, iok_repo), hosts(server, client))
     server.put(runtime_config(cfg["server"]["ip"], cfg, spec["server_kthreads"], policy, stats,
                               spec.get("guaranteed_kthreads"), spec.get("spinning_kthreads"),
                               qdelay_us=spec.get("qdelay_us")),
@@ -253,7 +291,7 @@ def antagonist_rate(server, seconds):
     return sum(vals) / len(vals) if vals else None
 
 
-def run_level(cfg, client, spec, rps, cal):
+def run_level(cfg, client, spec, rps, cal, policy=""):
     dur, ramp = spec.get("duration_s", 4), spec.get("rampup_s", 1)
     timeout = dur + ramp + 30
     mpps = "%.6f" % (rps / 1e6)
@@ -261,7 +299,7 @@ def run_level(cfg, client, spec, rps, cal):
            "--mode runtime-client --transport udp --mpps %s --start_mpps %s --samples 1 "
            "--runtime %d --rampup %d --conns %d --discard_pct 10 --kinds '%s' "
            "--groups both --runtime_stat 2>&1; echo \"CLIENT_EXIT=$?\""
-           % (cfg["repo"], timeout, CLIENT_BIN, cfg["server"]["ip"], cfg["port"], mpps, mpps,
+           % (cfg["repo_old"] if policy.startswith(OLD) else cfg["repo"], timeout, CLIENT_BIN, cfg["server"]["ip"], cfg["port"], mpps, mpps,
               dur, ramp, spec["conns"], kinds_arg(spec, cal["iters_per_us"])))
     return client.run(cmd, timeout=timeout + 30, check=False)
 
@@ -308,7 +346,7 @@ def experiment(args, cfg, server, client, spec, policy, repeat, out_dir, cal):
         base = {"workload": spec["id"], "variant": spec.get("variant", "base"),
                 "policy": policy, "stats": int(stats), "repeat": repeat,
                 "load_rps": rps, "rho": rho if rho is not None else ""}
-        out = run_level(cfg, client, spec, rps, cal)
+        out = run_level(cfg, client, spec, rps, cal, policy)
         with open(os.path.join(raw_dir, "rps%d.out" % rps), "w") as f:
             f.write(keep_lines(out))
         if args.iok_extra:  # diagnostics: keep the IOKernel's own log for this level
@@ -414,12 +452,18 @@ def main():
     ensure_build(cfg, server, client, sha)
     if STOCK in policies:
         ensure_stock_build(cfg, server, sha)
+    if any(p.startswith(OLD) for p in policies):
+        if server.ssh != client.ssh:
+            sys.exit("old: configurations need server and client on one node")
+        ensure_old_build(cfg, server)
     clock = pin_frequency(server)
     meta_path = os.path.join(out_dir, "meta.json")
     meta = json.load(open(meta_path)) if os.path.exists(meta_path) else {"runs": []}
     meta.update({"workload": spec, "calibration": cal, "session": session,
                  "nodes": {"server": cfg["server"]["ssh"], "client": cfg["client"]["ssh"]}})
-    meta["runs"].append({"code_sha": sha, "mode": args.mode, "variant": args.variant,
+    meta["runs"].append({"code_sha": sha,
+                         "old_sha": OLD_SHA if any(p.startswith(OLD) for p in policies) else None,
+                         "mode": args.mode, "variant": args.variant,
                          "stats": args.stats, "policies": policies, "repeats": args.repeats,
                          "order": [p for _, p in plan], "clock": clock,
                          "started": time.strftime("%Y-%m-%dT%H:%M:%S")})
