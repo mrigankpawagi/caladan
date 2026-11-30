@@ -242,7 +242,11 @@ static int parse_runtime_sched_policy(const char *name, const char *val)
 
 static int parse_runtime_sched_softirq_first(const char *name, const char *val)
 {
-	sched_softirq_first = !!atoi(val);
+	if (strcmp(val, "0") && strcmp(val, "1")) {
+		log_err("runtime_sched_softirq_first must be 0 or 1");
+		return -EINVAL;
+	}
+	sched_softirq_first = !strcmp(val, "1");
 	return 0;
 }
 

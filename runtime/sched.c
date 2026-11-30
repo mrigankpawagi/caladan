@@ -190,6 +190,12 @@ bool sched_policy_active __aligned(CACHE_LINE_SIZE);
 #ifdef CONFIG_THREAD_HINTS
 #include "sched_policy.h"
 
+/* stores @th's sort key (sched_policy.h); a no-op without hint support */
+static inline void sched_key_set(thread_t *th, uint64_t key)
+{
+	th->sched_key = key;
+}
+
 /* opens the gate; stores once, since every pop reads the flag */
 static inline void sched_note_class(const thread_t *th)
 {
@@ -319,6 +325,9 @@ static thread_t *sched_pop_next(struct kthread *k)
 }
 #else
 static inline void sched_note_class(const thread_t *th) {}
+
+/* a macro, so the key expression (sched_key_make()) is not compiled */
+#define sched_key_set(th, key) do { } while (0)
 
 static inline thread_t *sched_pop_next(struct kthread *k)
 {
@@ -1042,9 +1051,7 @@ static __always_inline thread_t *__thread_create(void)
 	self = thread_self();
 	th->prio_class = (self && !self->runtime_thread) ?
 			 self->prio_class : THREAD_PRIO_NORMAL;
-#ifdef CONFIG_THREAD_HINTS
-	th->sched_key = sched_key_make(th->prio_class, 0, 0);
-#endif
+	sched_key_set(th, sched_key_make(th->prio_class, 0, 0));
 	th->rx_kthread_set = false;
 	preempt_enable();
 
@@ -1101,10 +1108,8 @@ int thread_set_hints(thread_t *th, const struct thread_hints *h)
 	th->service_tsc = h->service_us * cycles_per_us;
 	th->hinted = (th->prio_class != THREAD_PRIO_NORMAL ||
 		      th->deadline_tsc != 0);
-#ifdef CONFIG_THREAD_HINTS
-	th->sched_key = sched_key_make(h->prio_class, h->deadline_us,
-				       h->service_us);
-#endif
+	sched_key_set(th, sched_key_make(h->prio_class, h->deadline_us,
+					 h->service_us));
 	sched_note_class(th);	/* only a class opens the gate */
 	return 0;
 }
@@ -1160,9 +1165,7 @@ void thread_mark_runtime(thread_t *th)
 	th->prio_class = THREAD_PRIO_HIGH;
 	th->hinted = false;
 	th->runtime_thread = true;
-#ifdef CONFIG_THREAD_HINTS
-	th->sched_key = sched_key_make(THREAD_PRIO_HIGH, 0, 0);
-#endif
+	sched_key_set(th, sched_key_make(THREAD_PRIO_HIGH, 0, 0));
 }
 
 /**
@@ -1176,7 +1179,7 @@ void thread_mark_softirq(thread_t *th)
 {
 	thread_mark_runtime(th);
 	th->prio_class = THREAD_PRIO_SOFTIRQ;
-	th->sched_key = 0;	/* helper threads sort first */
+	sched_key_set(th, 0);	/* helper threads sort first */
 }
 
 /**

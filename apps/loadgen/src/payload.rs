@@ -47,6 +47,8 @@ pub struct Stamps {
 }
 
 const STAMP_FLAG: u64 = 1 << 63;
+const STAMP_ENQUEUE_K_SHIFT: u64 = 16;
+const STAMP_RUN_K_SHIFT: u64 = 24;
 const STAMP_DELTA_SHIFT: u64 = 32;
 const STAMP_DELTA_MAX: u64 = (1 << 24) - 1;
 const STAMP_RX_SHIFT: u64 = 56;
@@ -134,12 +136,12 @@ impl Payload {
             .saturating_sub(s.enqueue_tsc)
             .min(STAMP_DELTA_MAX);
         self.work_iterations = s.start_tsc;
-        self.hint &= 0xffff;
+        self.hint &= (1 << STAMP_ENQUEUE_K_SHIFT) - 1; // keep the kind and tagged class
         self.hint |= STAMP_FLAG
             | (((s.rx_kthread & 0x3f) as u64) << STAMP_RX_SHIFT)
             | (delta << STAMP_DELTA_SHIFT)
-            | ((s.run_kthread as u64) << 24)
-            | ((s.enqueue_kthread as u64) << 16);
+            | ((s.run_kthread as u64) << STAMP_RUN_K_SHIFT)
+            | ((s.enqueue_kthread as u64) << STAMP_ENQUEUE_K_SHIFT);
     }
 
     /// The server's timing, if the reply carries it.
@@ -152,8 +154,8 @@ impl Payload {
             enqueue_tsc: self.work_iterations.saturating_sub(delta),
             start_tsc: self.work_iterations,
             rx_kthread: ((self.hint >> STAMP_RX_SHIFT) & 0x3f) as u8,
-            enqueue_kthread: (self.hint >> 16) as u8,
-            run_kthread: (self.hint >> 24) as u8,
+            enqueue_kthread: (self.hint >> STAMP_ENQUEUE_K_SHIFT) as u8,
+            run_kthread: (self.hint >> STAMP_RUN_K_SHIFT) as u8,
         })
     }
 

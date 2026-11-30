@@ -25,8 +25,11 @@
  * Every policy except fifo runs a queued runtime helper thread (packet,
  * timer and storage processing) first. One rung only breaks the ties the
  * rung below leaves, so a rung can never order two threads differently
- * from the rung below unless they tie there. All policies cost the same:
- * one shift, one compare and one load per queued thread.
+ * from the rung below unless they tie there. Every policy but fifo runs the
+ * same loop, with the same few instructions per queued thread: load the
+ * key, test for a helper thread, derive the compared value (at most a shift
+ * and a mask) and compare it. (The measured cost still differs: in
+ * study/pickbench, prio is cheaper than the others at depth 32.)
  *
  * A policy is a choose function. Contract:
  *  - it is called with k->lock held and preemption disabled, only when the
@@ -91,9 +94,10 @@ static inline thread_t *sched_rq_at(const struct kthread *k, uint32_t i)
 }
 
 /*
- * The one scan every policy uses: the thread with the smallest
- * f(sched_key), earliest ring slot first among equals; a helper thread
- * (class field 0) is taken at once.
+ * The one scan every policy uses: the thread with the smallest value of
+ * @f, earliest ring slot first among equals; a helper thread (class field
+ * 0) is taken at once. @f is an expression in `key`, the sort key of the
+ * thread being looked at, which the macro declares.
  */
 #define SCHED_CHOOSE_MIN(k, n, f)					\
 ({									\

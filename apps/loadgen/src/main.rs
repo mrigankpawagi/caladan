@@ -405,7 +405,7 @@ impl GroupResult {
     }
 }
 
-/// "n= lag= in= rq= svc= out= stolen=" over a set of segment samples.
+/// "n= lag= in= rq= svc= out= stolen= pktstolen=" over a set of segment samples.
 fn segs_summary(segs: &[&[f32; 8]]) -> String {
     let n = segs.len().max(1) as f64;
     let mean = |i: usize| segs.iter().map(|s| s[i] as f64).sum::<f64>() / n;

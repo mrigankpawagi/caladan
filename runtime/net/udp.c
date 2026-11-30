@@ -839,6 +839,10 @@ static void udp_par_recv(struct trans_entry *e, struct mbuf *m)
 	d->raddr.port = ntoh16(udphdr->src_port);
 	d->release_data = m;
 
+	/* for measurement: whose RX queue this request came from */
+	th->rx_kthread = thread_self()->rx_kthread;
+	th->rx_kthread_set = true;
+
 	/*
 	 * Let the application classify the request before the handler thread
 	 * is queued, so its hints decide where it lands in the runqueue. The
@@ -847,10 +851,6 @@ static void udp_par_recv(struct trans_entry *e, struct mbuf *m)
 	 * runtime thread, so it starts with none; the reset keeps that true
 	 * whatever the classifier wrote.)
 	 */
-	/* for measurement: whose RX queue this request came from */
-	th->rx_kthread = thread_self()->rx_kthread;
-	th->rx_kthread_set = true;
-
 	if (s->classify) {
 		struct thread_hints h = {0};
 

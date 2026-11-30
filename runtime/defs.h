@@ -328,8 +328,9 @@ enum {
 	STAT_HINTED_OVERFLOW,		/* hinted threads readied into the overflow
 					   list, unseen by the policy until they
 					   move into the ring */
-	STAT_PICK_CALLS,		/* calls to the policy (runqueue depth >= 2) */
-	STAT_PICK_CYCLES,		/* cycles spent in those calls */
+	STAT_PICK_CALLS,		/* calls to the policy (runqueue depth >= 2),
+					   counted only with runtime_sched_stats */
+	STAT_PICK_CYCLES,		/* cycles spent in those calls (likewise) */
 
 	/* network stack counters */
 	STAT_RX_BYTES,
