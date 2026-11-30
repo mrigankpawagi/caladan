@@ -10,6 +10,7 @@
 #include <net/udp.h>
 #include <runtime/net.h>
 #include <runtime/poll.h>
+#include <runtime/thread.h>
 #include <sys/uio.h>
 
 /* the maximum possible payload size (for the largest possible MTU) */
@@ -103,8 +104,34 @@ struct udp_spawn_data {
 
 typedef void (*udpspawn_fn_t)(struct udp_spawn_data *d);
 
+/*
+ * A classifier inspects a datagram (payload and addresses, in @d) and fills
+ * in scheduling hints for the thread that will handle it. Leaving @h zeroed
+ * means "no hints"; if the hints are invalid, the handler runs with none.
+ * @arg is the pointer given to udp_create_spawner_classified().
+ *
+ * Context: it runs in a runtime packet-processing thread (or, for loopback
+ * traffic, a runtime delivery thread), before the handler thread is queued,
+ * with preemption disabled (inside an RCU read-side section). Calls for
+ * different datagrams can run at the same time on different kthreads. It
+ * must be short and must not block, yield, sleep, or take a mutex; it may
+ * only read @d.
+ *
+ * Lifetime: a classifier call may still be running after
+ * udp_destroy_spawner() returns, so @arg must stay valid until an RCU grace
+ * period has passed (call synchronize_rcu() before freeing it).
+ */
+typedef void (*udpspawn_classify_fn_t)(void *arg,
+				       const struct udp_spawn_data *d,
+				       struct thread_hints *h);
+
 extern int udp_create_spawner(struct netaddr laddr, udpspawn_fn_t fn,
 			      udpspawner_t **s_out);
+extern int udp_create_spawner_classified(struct netaddr laddr,
+					 udpspawn_fn_t fn,
+					 udpspawn_classify_fn_t classify,
+					 void *classify_arg,
+					 udpspawner_t **s_out);
 extern void udp_destroy_spawner(udpspawner_t *s);
 extern ssize_t udp_send(const void *buf, size_t len,
 			struct netaddr laddr, struct netaddr raddr);

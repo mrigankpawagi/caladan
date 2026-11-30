@@ -802,6 +802,8 @@ void udp_poll_install_cb(udpconn_t *c, poll_notif_fn_t setfn,
 struct udpspawner {
 	struct trans_entry	e;
 	udpspawn_fn_t		fn;
+	udpspawn_classify_fn_t	classify;	/* optional, may be NULL */
+	void			*classify_arg;
 
 	struct kref ref;
 	struct flow_registration flow;
@@ -836,6 +838,25 @@ static void udp_par_recv(struct trans_entry *e, struct mbuf *m)
 	d->raddr.ip = ntoh32(iphdr->saddr);
 	d->raddr.port = ntoh16(udphdr->src_port);
 	d->release_data = m;
+
+	/*
+	 * Let the application classify the request before the handler thread
+	 * is queued, so its hints decide where it lands in the runqueue. The
+	 * thread has never been readied, which thread_set_hints() requires.
+	 * If the hints are invalid, the thread gets none. (It was created by a
+	 * runtime thread, so it starts with none; the reset keeps that true
+	 * whatever the classifier wrote.)
+	 */
+	if (s->classify) {
+		struct thread_hints h = {0};
+
+		s->classify(s->classify_arg, d, &h);
+		if (unlikely(thread_set_hints(th, &h))) {
+			memset(&h, 0, sizeof(h));
+			thread_set_hints(th, &h);
+		}
+	}
+
 	thread_ready(th);
 }
 
@@ -868,6 +889,27 @@ static void udp_release_spawner_ref(struct kref *ref)
 int udp_create_spawner(struct netaddr laddr, udpspawn_fn_t fn,
 		       udpspawner_t **s_out)
 {
+	return udp_create_spawner_classified(laddr, fn, NULL, NULL, s_out);
+}
+
+/**
+ * udp_create_spawner_classified - creates a UDP spawner with a classifier
+ * @laddr: the local address to bind to
+ * @fn: the handler, run in a new thread for each datagram
+ * @classify: called on each datagram to set the handler thread's scheduling
+ *            hints before it is queued (may be NULL); see runtime/udp.h for
+ *            the context it runs in
+ * @classify_arg: passed to @classify; must stay valid until an RCU grace
+ *                period after udp_destroy_spawner()
+ * @s_out: a pointer to store the spawner (if successful)
+ *
+ * Returns 0 if successful, otherwise a negative error code.
+ */
+int udp_create_spawner_classified(struct netaddr laddr, udpspawn_fn_t fn,
+				  udpspawn_classify_fn_t classify,
+				  void *classify_arg,
+				  udpspawner_t **s_out)
+{
 	udpspawner_t *s;
 	int ret;
 
@@ -884,6 +926,8 @@ int udp_create_spawner(struct netaddr laddr, udpspawn_fn_t fn,
 	kref_init(&s->ref);
 	trans_init_3tuple(&s->e, IPPROTO_UDP, &udp_par_ops, laddr);
 	s->fn = fn;
+	s->classify = classify;
+	s->classify_arg = classify_arg;
 	ret = trans_table_add(&s->e);
 	if (ret) {
 		sfree(s);
@@ -903,6 +947,9 @@ int udp_create_spawner(struct netaddr laddr, udpspawn_fn_t fn,
 /**
  * udp_destroy_spawner - unregisters and frees a UDP spawner
  * @s: the spawner to free
+ *
+ * Datagrams already being processed may still call the classifier after this
+ * returns; call synchronize_rcu() before freeing its argument.
  */
 void udp_destroy_spawner(udpspawner_t *s)
 {

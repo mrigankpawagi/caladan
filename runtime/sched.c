@@ -3,6 +3,7 @@
  */
 
 #include <sched.h>
+#include <string.h>
 #include <immintrin.h>
 
 #include <base/stddef.h>
@@ -174,12 +175,18 @@ static void drain_overflow(struct kthread *l)
 	}
 }
 
-#ifdef CONFIG_THREAD_HINTS
+/* count every pick in the hint-aware statistics (runtime_sched_stats) */
+bool sched_stats_enabled;
+
 /*
- * Set the first time an application thread is given a non-NORMAL class.
- * Until then sched_pop_next() is plain FIFO.
+ * Set the first time an application thread is given a non-NORMAL class, or
+ * at startup by runtime_sched_policy. Until then sched_pop_next() is plain
+ * FIFO. Never set without CONFIG_THREAD_HINTS.
  */
-static bool sched_policy_active __aligned(CACHE_LINE_SIZE);
+bool sched_policy_active __aligned(CACHE_LINE_SIZE);
+
+#ifdef CONFIG_THREAD_HINTS
+#include "sched_policy.h"
 
 /* opens the gate; stores once, since every pop reads the flag */
 static inline void sched_note_class(const thread_t *th)
@@ -189,45 +196,107 @@ static inline void sched_note_class(const thread_t *th)
 		ACCESS_ONCE(sched_policy_active) = true;
 }
 
-/* run order by priority class: higher rank runs first */
-static const uint8_t prio_rank[THREAD_PRIO_NR] = {
-	[THREAD_PRIO_LOW] = 0,
-	[THREAD_PRIO_NORMAL] = 1,
-	[THREAD_PRIO_HIGH] = 2,
-	[THREAD_PRIO_SOFTIRQ] = 3,
-};
+/* the active policy */
+static const struct sched_policy *sched_policy = &sched_policies[1]; /* prio */
+
+/**
+ * sched_policy_select - selects the scheduling policy by name
+ * @name: a policy name from sched_policies[]
+ *
+ * Returns 0 if successful, or -EINVAL if there is no such policy.
+ */
+int sched_policy_select(const char *name)
+{
+	int i;
+
+	for (i = 0; i < ARRAY_SIZE(sched_policies); i++) {
+		if (!strcmp(name, sched_policies[i].name)) {
+			sched_policy = &sched_policies[i];
+			sched_policy_active = true;	/* explicit choice */
+			return 0;
+		}
+	}
+	return -EINVAL;
+}
+
+const char *sched_policy_name(void)
+{
+	return sched_policy->name;
+}
+
+/* the active policy's index in sched_policies[] (reported in stats) */
+int sched_policy_index(void)
+{
+	return sched_policy - sched_policies;
+}
+
+/* per-class counters are indexed by prio_class */
+BUILD_ASSERT(THREAD_PRIO_NORMAL == 0 && THREAD_PRIO_HIGH == 1 &&
+	     THREAD_PRIO_LOW == 2 && THREAD_PRIO_SOFTIRQ == 3);
+BUILD_ASSERT(STAT_PICK_SOFTIRQ == STAT_PICK_NORMAL + THREAD_PRIO_SOFTIRQ);
+BUILD_ASSERT(STAT_WAIT_CYCLES_SOFTIRQ ==
+	     STAT_WAIT_CYCLES_NORMAL + THREAD_PRIO_SOFTIRQ);
+
+/*
+ * Records what a pick looked like, for hint-aware measurement (only with
+ * runtime_sched_stats 1, since this bookkeeping is itself overhead): the
+ * class of the chosen thread and how long it waited since it was readied,
+ * the runqueue depth, whether a thread of a higher class was left waiting
+ * (a pick prio would have made differently), and whether a thread with a
+ * deadline was picked after it. The deadline counters count picks, not
+ * requests: a thread that blocks or is preempted is counted again.
+ */
+static void sched_count_pick(struct kthread *k, uint32_t n, uint32_t best,
+			     thread_t *th)
+{
+	uint64_t now = rdtsc();
+	uint8_t rank = prio_rank[th->prio_class];
+	/* runtime service threads (HIGH) count with the helper threads */
+	uint8_t bucket = th->runtime_thread ? THREAD_PRIO_SOFTIRQ : th->prio_class;
+	uint32_t i;
+
+	k->stats[STAT_PICK_NORMAL + bucket]++;
+	k->stats[STAT_WAIT_CYCLES_NORMAL + bucket] +=
+		now - MIN(th->enqueue_tsc, now);
+	k->stats[STAT_PICK_SCANNED] += n;
+
+	for (i = 0; i < n; i++) {
+		if (i != best &&
+		    prio_rank[sched_rq_at(k, i)->prio_class] > rank) {
+			k->stats[STAT_PICK_INVERSIONS]++;
+			break;
+		}
+	}
+
+	if (th->deadline_tsc) {
+		k->stats[STAT_PICK_DEADLINE]++;
+		if (now > th->deadline_tsc)
+			k->stats[STAT_DEADLINE_MISS_AT_PICK]++;
+	}
+}
 
 /**
  * sched_pop_next - removes and returns the next thread to run
  * @k: the kthread (lock held, runqueue non-empty)
  *
- * Plain FIFO until sched_policy_active is set; then the earliest thread of the
- * highest class. Entries ahead of it shift up one slot to keep FIFO order.
+ * Plain FIFO until sched_policy_active is set; then the thread the active
+ * policy chooses. Entries ahead of it shift up one slot to keep FIFO order.
  */
 static thread_t *sched_pop_next(struct kthread *k)
 {
-	uint32_t tail = k->rq_tail, i, best = 0;
+	uint32_t tail = k->rq_tail, i, best;
 	uint32_t n = load_acquire(&k->rq_head) - tail;
-	thread_t *th, *t;
-	uint8_t rank;
+	thread_t *th;
 
 	assert_spin_lock_held(&k->lock);
 	assert(n > 0 && n <= RUNTIME_RQ_SIZE);
 
-	th = k->rq[tail % RUNTIME_RQ_SIZE];
-	if (!ACCESS_ONCE(sched_policy_active)) {
-		k->rq_tail = tail + 1;
-		return th;
-	}
-	rank = prio_rank[th->prio_class];
-	for (i = 1; i < n && rank < prio_rank[THREAD_PRIO_SOFTIRQ]; i++) {
-		t = k->rq[(tail + i) % RUNTIME_RQ_SIZE];
-		if (prio_rank[t->prio_class] > rank) {
-			rank = prio_rank[t->prio_class];
-			best = i;
-			th = t;
-		}
-	}
+	best = n > 1 && ACCESS_ONCE(sched_policy_active) ?
+	       sched_policy->choose(k, n) : 0;
+	assert(best < n);
+	th = k->rq[(tail + best) % RUNTIME_RQ_SIZE];
+	if (unlikely(sched_stats_enabled))
+		sched_count_pick(k, n, best, th);
 
 	/* close the gap: move each thread queued before @th up one slot */
 	for (i = best; i > 0; i--)
@@ -243,6 +312,22 @@ static inline void sched_note_class(const thread_t *th) {}
 static inline thread_t *sched_pop_next(struct kthread *k)
 {
 	return k->rq[k->rq_tail++ % RUNTIME_RQ_SIZE];
+}
+
+/* without hint support only the stock FIFO order exists */
+int sched_policy_select(const char *name)
+{
+	return strcmp(name, "fifo") ? -EINVAL : 0;
+}
+
+const char *sched_policy_name(void)
+{
+	return "fifo";
+}
+
+int sched_policy_index(void)
+{
+	return 0;
 }
 #endif
 
@@ -282,6 +367,8 @@ static uint32_t drain_threads(struct kthread *k, struct list_head *l, uint32_t n
 			if (!th)
 				break;
 		}
+		if (update_tail && thread_is_hinted(th))
+			STAT(HINTED_STOLEN)++;
 		list_add_tail(l, &th->link);
 	}
 
@@ -635,6 +722,14 @@ void thread_park_and_preempt_enable(void)
 	enter_schedule(curth);
 }
 
+/* counts a thread readied into the overflow list */
+static inline void stat_rq_overflow(const thread_t *th)
+{
+	STAT(RQ_OVERFLOW)++;
+	if (thread_is_hinted(th))
+		STAT(HINTED_OVERFLOW)++;
+}
+
 static void thread_ready_prepare(struct kthread *k, thread_t *th)
 {
 	/* check for misuse where a ready thread is marked ready again */
@@ -642,7 +737,7 @@ static void thread_ready_prepare(struct kthread *k, thread_t *th)
 
 	/* prepare thread to be runnable */
 	th->thread_ready = true;
-	th->ready_tsc = rdtsc();
+	th->ready_tsc = th->enqueue_tsc = rdtsc();
 	if (cores_have_affinity(th->last_cpu, k->curr_cpu))
 		STAT(LOCAL_WAKES)++;
 	else
@@ -673,7 +768,7 @@ void thread_ready_locked(thread_t *th)
 		assert(k->rq_head - k->rq_tail == RUNTIME_RQ_SIZE);
 		list_add_tail(&k->rq_overflow, &th->link);
 		ACCESS_ONCE(k->q_ptrs->rq_head)++;
-		STAT(RQ_OVERFLOW)++;
+		stat_rq_overflow(th);
 		return;
 	}
 
@@ -708,7 +803,7 @@ void thread_ready_head_locked(thread_t *th)
 	if (unlikely(k->rq_head - k->rq_tail > RUNTIME_RQ_SIZE)) {
 		list_add(&k->rq_overflow, &oldestth->link);
 		k->rq_head--;
-		STAT(RQ_OVERFLOW)++;
+		stat_rq_overflow(oldestth);
 	}
 	ACCESS_ONCE(k->q_ptrs->oldest_tsc) = th->ready_tsc;
 	ACCESS_ONCE(k->q_ptrs->rq_head)++;
@@ -736,8 +831,8 @@ void thread_ready(thread_t *th)
 		drain_overflow(k);
 		spin_unlock(&k->lock);
 		ACCESS_ONCE(k->q_ptrs->rq_head)++;
+		stat_rq_overflow(th);
 		putk();
-		STAT(RQ_OVERFLOW)++;
 		return;
 	}
 
@@ -770,7 +865,7 @@ void thread_ready_head(thread_t *th)
 	if (unlikely(k->rq_head - k->rq_tail > RUNTIME_RQ_SIZE)) {
 		list_add(&k->rq_overflow, &oldestth->link);
 		k->rq_head--;
-		STAT(RQ_OVERFLOW)++;
+		stat_rq_overflow(oldestth);
 	}
 	spin_unlock(&k->lock);
 	ACCESS_ONCE(k->q_ptrs->oldest_tsc) = th->ready_tsc;

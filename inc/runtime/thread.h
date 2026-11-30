@@ -23,10 +23,11 @@ typedef struct thread thread_t;
  * thread inherits its creator's class (not deadline/service), except that
  * threads created by runtime threads start NORMAL.
  *
- * With CONFIG_THREAD_HINTS=y, once any thread is given a non-NORMAL class,
- * each kthread runs its own runqueue in class order: runtime helper
- * threads, then HIGH and runtime service threads, then NORMAL, then LOW;
- * FIFO within a class. Until then runqueues are plain FIFO.
+ * With CONFIG_THREAD_HINTS=y, once any thread is given a non-NORMAL class or
+ * runtime_sched_policy is set, each kthread orders its own runqueue by the
+ * active policy. The default, prio, runs runtime helper threads, then HIGH
+ * and runtime service threads, then NORMAL, then LOW; FIFO within a class.
+ * Until then runqueues are plain FIFO (stats report sched_active 0, then 1).
  *
  * Limitations:
  *  - Per kthread and non-preemptive: a running thread is not interrupted,
@@ -71,7 +72,8 @@ struct thread {
 	struct stack	*stack;
 	uint16_t	last_cpu;
 	uint16_t	cur_kthread;
-	uint64_t	ready_tsc;
+	uint64_t	ready_tsc;	/* may be backdated (see thread_ready_head) */
+	uint64_t	enqueue_tsc;	/* when last readied (wait accounting) */
 	uint64_t	total_cycles;
 	uint64_t	deadline_tsc;	/* absolute rdtsc() value; 0 = none */
 	uint64_t	service_tsc;	/* expected run time in cycles; 0 = unknown */
