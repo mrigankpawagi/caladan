@@ -377,7 +377,11 @@ def slo_loads(wd, variant):
                        "levels": len({L.step for L in lv})}
                 if cell is not None:
                     cv = cell_value(cell)
-                    if cv is None or abs(cv - s.rho) > 1e-6 or (cell.get("censor") or "") != s.censor:
+                    # no SLO-load (censored below the first level) on both
+                    # sides is agreement
+                    same = (cv is None and s.rho is None) or (
+                        cv is not None and s.rho is not None and abs(cv - s.rho) <= 1e-6)
+                    if not same or (cell.get("censor") or "") != (s.censor or ""):
                         wd.warnings.append("%s: replayed SLO-load %s differs from cells.csv %s %s"
                                            % (cid, RU.search_label(s.rho, s.censor),
                                               cell.get("value"), cell.get("censor")))
