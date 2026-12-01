@@ -37,7 +37,9 @@ typedef struct thread thread_t;
  *    allocation).
  *  - No priority inheritance; a HIGH thread yielding while it waits on a
  *    lower-class thread on the same kthread can livelock.
- *  - deadline_us and service_us are stored but do not yet affect order.
+ *  - deadline_us affects order only under the prio_edf, hinted and edf
+ *    policies, and service_us only under hinted (see
+ *    runtime/sched_policy.h).
  */
 
 /* priority classes; NORMAL is 0 so that a zeroed hint struct is the default */
@@ -65,6 +67,9 @@ struct thread {
 	bool	thread_ready:1;
 	/* application hints: a non-NORMAL class or a deadline (set by thread_set_hints) */
 	bool	hinted:1;
+#ifdef CONFIG_SCHED_TRACE
+	bool	rx_kthread_set:1; /* rx_kthread was set when it was spawned */
+#endif
 	bool	runtime_thread:1; /* runtime helper or service thread */
 	bool	thread_running;
 	atomic8_t	interrupt_state;
@@ -74,6 +79,11 @@ struct thread {
 	uint16_t	cur_kthread;
 	uint64_t	ready_tsc;	/* may be backdated (see thread_ready_head) */
 	uint64_t	enqueue_tsc;	/* when last readied (wait accounting) */
+	uint64_t	sched_key;	/* hints packed for the policy (sched_policy.h) */
+#ifdef CONFIG_SCHED_TRACE
+	uint16_t	enqueue_kthread; /* kthread that last readied it */
+	uint16_t	rx_kthread;	/* whose RX queue its request came from */
+#endif
 	uint64_t	total_cycles;
 	uint64_t	deadline_tsc;	/* absolute rdtsc() value; 0 = none */
 	uint64_t	service_tsc;	/* expected run time in cycles; 0 = unknown */
@@ -102,6 +112,10 @@ extern void thread_set_fsbase(thread_t *th, uint64_t fsbase);
 extern void thread_free(thread_t *th);
 extern int thread_set_hints(thread_t *th, const struct thread_hints *h);
 extern void thread_get_hints(const thread_t *th, struct thread_hints *out);
+extern int thread_self_sched_info(uint64_t *enqueue_tsc,
+				  unsigned int *rx_kthread,
+				  unsigned int *enqueue_kthread,
+				  unsigned int *run_kthread);
 
 DECLARE_PERTHREAD(thread_t *, __self);
 DECLARE_PERTHREAD_ALIAS(thread_t * const, __self, __const_self);

@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use crate::hintmap::HintMap;
+use crate::payload::Stamps;
 use crate::payload::HINT_CLASS_IGNORED;
 use crate::Connection;
 use crate::FakeWorker;
@@ -201,6 +202,8 @@ pub fn run_spawner_server(addr: SocketAddrV4, workerspec: &str, hints: ServerHin
         SPAWNER_WORKER = Some(FakeWorker::create(workerspec).unwrap());
     }
     extern "C" fn echo(d: *mut shenango::ffi::udp_spawn_data) {
+        let start_tsc = shenango::rdtsc();
+        let sched_info = thread::self_sched_info();
         unsafe {
             let buf = slice::from_raw_parts((*d).buf as *mut u8, (*d).len as usize);
             warn_payload_size(buf.len());
@@ -220,8 +223,19 @@ pub fn run_spawner_server(addr: SocketAddrV4, workerspec: &str, hints: ServerHin
                 thread::self_class()
             };
             worker.work(payload.work_iterations, payload.randomness);
-            payload.set_class_tagged(class);
             payload.randomness = shenango::rdtsc();
+            // the reply carries the server's timing only if the runtime
+            // records it (CONFIG_SCHED_TRACE=y)
+            if let Some((enqueue_tsc, rx_k, enqueue_k, run_k)) = sched_info {
+                payload.set_stamps(Stamps {
+                    enqueue_tsc,
+                    start_tsc,
+                    rx_kthread: rx_k as u8,
+                    enqueue_kthread: enqueue_k as u8,
+                    run_kthread: run_k as u8,
+                });
+            }
+            payload.set_class_tagged(class);
             let mut array = ArrayVec::<_, PAYLOAD_SIZE>::new();
             payload.serialize_into(&mut array).unwrap();
             let _ = UdpSpawner::reply(d, array.as_slice());

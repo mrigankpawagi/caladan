@@ -19,6 +19,10 @@ ifeq ($(CONFIG_THREAD_HINTS),y)
 FLAGS += -DCONFIG_THREAD_HINTS
 endif
 
+ifeq ($(CONFIG_SCHED_TRACE),y)
+FLAGS += -DCONFIG_SCHED_TRACE
+endif
+
 LDFLAGS = -T $(ROOT_PATH)/base/base.ld
 CC      ?= gcc
 LD      = $(CC)

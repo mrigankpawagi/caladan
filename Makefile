@@ -72,6 +72,14 @@ shim:
 
 .PHONY: shim
 
+# host-only unit test of the scheduling policies (needs no IOKernel)
+tests/unit/sched_policy: tests/unit/sched_policy.c runtime/sched_policy.h
+	$(CC) -O2 -Wall -o $@ $<
+
+.PHONY: check-sched-policy
+check-sched-policy: tests/unit/sched_policy
+	./tests/unit/sched_policy
+
 # general build rules for all targets
 src = $(base_src) $(net_src) $(runtime_src) $(iokernel_src) $(test_src)
 asm = $(runtime_asm) $(base_asm)
@@ -104,5 +112,5 @@ submodules-clean:
 .PHONY: clean
 clean:
 	rm -f $(obj) $(dep) libbase.a libnet.a libruntime.a \
-	iokerneld $(test_targets)
+	iokerneld $(test_targets) tests/unit/sched_policy
 	$(MAKE) -C shim/ clean
