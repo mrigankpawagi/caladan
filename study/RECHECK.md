@@ -77,6 +77,15 @@ Committed after the first commit of this file and before any load level of this 
 
 **W1:** the knee stays the metric, as above.
 
+## Amendment 2 (2026-11-30, post hoc: after the pre-registered W1 result, before these runs)
+
+The pre-registered runs (W2b, W1 both stages, W3) are complete. Two W1 follow-ups, **labelled post hoc**, in a separate session `recheck-posthoc` (so their repeats cannot mix with the pre-registered ones), 2 repeats each, interleaved as before:
+
+1. `hinted` against `old:hinted` at 1.19, 1.20 and 1.21 M. In stage 1 both had one collapsed run at 1.14 M, so README's bracket rule put their stage-2 levels at 1.11–1.13 M, below the knee (1.18 M for both). These are the levels v2's stage 2 refined.
+2. `fifo` against `old:fifo` at 1.22, 1.23, 1.24 and 1.25 M. The pre-registered rule called this pair different by two steps (new 1.24 M, old 1.22 M) on one collapsed run per level of `old:fifo`; two more repeats show whether that holds.
+
+They do not change the pre-registered verdicts; they are reported next to them.
+
 ---
 
 ## Results
