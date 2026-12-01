@@ -1,0 +1,42 @@
+{
+ "id": "deadlines",
+ "title": "Deadline within one class, equal work: tight (due 50 us) and loose (due 500 us)",
+ "server_kthreads": 4,
+ "kinds": [
+  {
+   "name": "tight",
+   "service_us": 10,
+   "weight": 0.2,
+   "hint": "high:50:10"
+  },
+  {
+   "name": "loose",
+   "service_us": 10,
+   "weight": 0.8,
+   "hint": "high:500:10"
+  }
+ ],
+ "favoured": [
+  "tight"
+ ],
+ "deferred": [
+  "loose"
+ ],
+ "configs": [
+  "fifo",
+  "prio",
+  "hinted",
+  "edf",
+  "hinted+rx"
+ ],
+ "aa_pairs": [
+  [
+   "fifo",
+   "prio"
+  ]
+ ],
+ "phases": [
+  "search",
+  "sweep"
+ ]
+}

@@ -1,0 +1,43 @@
+{
+ "id": "duration",
+ "title": "Duration alone: 5 us and 50 us requests, both NORMAL, no deadline",
+ "server_kthreads": 4,
+ "kinds": [
+  {
+   "name": "short",
+   "service_us": 5,
+   "weight": 0.8,
+   "hint": "normal:0:5"
+  },
+  {
+   "name": "long",
+   "service_us": 50,
+   "weight": 0.2,
+   "hint": "normal:0:50"
+  }
+ ],
+ "favoured": [
+  "short"
+ ],
+ "deferred": [
+  "long"
+ ],
+ "configs": [
+  "fifo",
+  "prio_edf",
+  "hinted",
+  "hinted+cap",
+  "hinted+promote",
+  "hinted+rx"
+ ],
+ "aa_pairs": [
+  [
+   "fifo",
+   "prio_edf"
+  ]
+ ],
+ "phases": [
+  "search",
+  "sweep"
+ ]
+}

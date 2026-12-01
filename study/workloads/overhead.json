@@ -1,0 +1,212 @@
+{
+ "id": "overhead",
+ "title": "Cost at saturation: 1 us requests, every thread HIGH with identical hints (every pick scans a full runqueue)",
+ "server_kthreads": 2,
+ "kinds": [
+  {
+   "name": "tiny",
+   "service_us": 1,
+   "weight": 1,
+   "hint": "high:1000:1",
+   "slo": "knee"
+  }
+ ],
+ "cap_us": {
+  "high": 500,
+  "normal": 500,
+  "low": 500
+ },
+ "promote_us": 250,
+ "_options": "every thread has the same class and hints and the caps are equal, so +cap and +promote never change the order (the longest-waiting thread is the oldest): pure cost",
+ "configs": [
+  "stock",
+  "fifo",
+  "fifo#2",
+  "prio",
+  "hinted",
+  "hinted+cap",
+  "hinted+promote"
+ ],
+ "aa_pairs": [
+  [
+   "fifo",
+   "fifo#2"
+  ]
+ ],
+ "phases": [
+  "knee"
+ ],
+ "knee": {
+  "expected_per_core_rps": 650000,
+  "stage2_repeats": 5
+ },
+ "variants": {
+  "cores4": {
+   "server_kthreads": 4,
+   "configs": [
+    "fifo",
+    "hinted"
+   ],
+   "knee": {
+    "expected_per_core_rps": 650000,
+    "stage2_repeats": 3
+   },
+   "aa_pairs": []
+  },
+  "cores6": {
+   "server_kthreads": 6,
+   "configs": [
+    "fifo",
+    "hinted"
+   ],
+   "knee": {
+    "expected_per_core_rps": 650000,
+    "stage2_repeats": 3
+   },
+   "aa_pairs": []
+  },
+  "cores8": {
+   "server_kthreads": 8,
+   "configs": [
+    "fifo",
+    "hinted"
+   ],
+   "knee": {
+    "expected_per_core_rps": 650000,
+    "stage2_repeats": 3
+   },
+   "aa_pairs": []
+  },
+  "cores2-2us": {
+   "server_kthreads": 2,
+   "kinds": [
+    {
+     "name": "tiny",
+     "service_us": 2,
+     "weight": 1,
+     "hint": "high:1000:2",
+     "slo": "knee"
+    }
+   ],
+   "configs": [
+    "stock",
+    "fifo",
+    "fifo#2",
+    "prio",
+    "hinted",
+    "hinted+cap",
+    "hinted+promote"
+   ],
+   "knee": {
+    "expected_per_core_rps": 360000,
+    "stage2_repeats": 5
+   },
+   "_note": "fallback (DESIGN.md 8.3 step 4) if the client cannot reach 1.2 x the expected knee",
+   "aa_pairs": [
+    [
+     "fifo",
+     "fifo#2"
+    ]
+   ]
+  },
+  "cores4-2us": {
+   "server_kthreads": 4,
+   "kinds": [
+    {
+     "name": "tiny",
+     "service_us": 2,
+     "weight": 1,
+     "hint": "high:1000:2",
+     "slo": "knee"
+    }
+   ],
+   "configs": [
+    "fifo",
+    "hinted"
+   ],
+   "knee": {
+    "expected_per_core_rps": 360000,
+    "stage2_repeats": 3
+   },
+   "_note": "fallback (DESIGN.md 8.3 step 4) if the client cannot reach 1.2 x the expected knee",
+   "aa_pairs": []
+  },
+  "cores6-2us": {
+   "server_kthreads": 6,
+   "kinds": [
+    {
+     "name": "tiny",
+     "service_us": 2,
+     "weight": 1,
+     "hint": "high:1000:2",
+     "slo": "knee"
+    }
+   ],
+   "configs": [
+    "fifo",
+    "hinted"
+   ],
+   "knee": {
+    "expected_per_core_rps": 360000,
+    "stage2_repeats": 3
+   },
+   "_note": "fallback (DESIGN.md 8.3 step 4) if the client cannot reach 1.2 x the expected knee",
+   "aa_pairs": []
+  },
+  "cores8-2us": {
+   "server_kthreads": 8,
+   "kinds": [
+    {
+     "name": "tiny",
+     "service_us": 2,
+     "weight": 1,
+     "hint": "high:1000:2",
+     "slo": "knee"
+    }
+   ],
+   "configs": [
+    "fifo",
+    "hinted"
+   ],
+   "knee": {
+    "expected_per_core_rps": 360000,
+    "stage2_repeats": 3
+   },
+   "_note": "fallback (DESIGN.md 8.3 step 4) if the client cannot reach 1.2 x the expected knee",
+   "aa_pairs": []
+  },
+  "3class": {
+   "kinds": [
+    {
+     "name": "tiny-h",
+     "service_us": 1,
+     "weight": 1,
+     "hint": "high:1000:1",
+     "slo": "knee"
+    },
+    {
+     "name": "tiny-n",
+     "service_us": 1,
+     "weight": 1,
+     "hint": "normal:1000:1",
+     "slo": "knee"
+    },
+    {
+     "name": "tiny-l",
+     "service_us": 1,
+     "weight": 1,
+     "hint": "low:1000:1",
+     "slo": "knee"
+    }
+   ],
+   "configs": [
+    "hinted"
+   ],
+   "knee": {
+    "expected_per_core_rps": 650000,
+    "stage2_repeats": 5
+   },
+   "aa_pairs": []
+  }
+ }
+}

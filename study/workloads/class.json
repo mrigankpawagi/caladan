@@ -1,0 +1,122 @@
+{
+ "id": "class",
+ "title": "Class alone, three classes: short HIGH, long NORMAL, batch LOW (batch = long but for its class)",
+ "server_kthreads": 4,
+ "kinds": [
+  {
+   "name": "short",
+   "service_us": 5,
+   "weight": 0.7,
+   "hint": "high"
+  },
+  {
+   "name": "long",
+   "service_us": 50,
+   "weight": 0.2,
+   "hint": "normal"
+  },
+  {
+   "name": "batch",
+   "service_us": 50,
+   "weight": 0.1,
+   "hint": "low"
+  }
+ ],
+ "favoured": [
+  "short"
+ ],
+ "deferred": [
+  "long",
+  "batch"
+ ],
+ "configs": [
+  "fifo",
+  "prio",
+  "hinted",
+  "edf",
+  "hinted+rx",
+  "prio+cap",
+  "prio+promote",
+  "hinted+cap",
+  "hinted+promote"
+ ],
+ "aa_pairs": [
+  [
+   "prio",
+   "hinted"
+  ],
+  [
+   "fifo",
+   "edf"
+  ]
+ ],
+ "phases": [
+  "search",
+  "sweep"
+ ],
+ "variants": {
+  "cores2": {
+   "server_kthreads": 2,
+   "configs": [
+    "fifo",
+    "hinted",
+    "hinted+rx"
+   ],
+   "aa_pairs": []
+  },
+  "cores6": {
+   "server_kthreads": 6,
+   "configs": [
+    "fifo",
+    "hinted",
+    "hinted+rx"
+   ],
+   "aa_pairs": []
+  },
+  "cores8": {
+   "server_kthreads": 8,
+   "configs": [
+    "fifo",
+    "hinted",
+    "hinted+rx"
+   ],
+   "aa_pairs": []
+  },
+  "overload": {
+   "phases": [
+    "overload"
+   ],
+   "aa_pairs": [
+    [
+     "prio",
+     "hinted"
+    ]
+   ],
+   "configs": [
+    "fifo",
+    "prio",
+    "hinted",
+    "prio+cap",
+    "prio+promote",
+    "hinted+cap",
+    "hinted+promote"
+   ]
+  },
+  "skew": {
+   "skew": [
+    0.4,
+    0.2,
+    0.2,
+    0.2
+   ],
+   "aa_pairs": [],
+   "configs": [
+    "fifo",
+    "prio",
+    "hinted",
+    "hinted+cap",
+    "hinted+promote"
+   ]
+  }
+ }
+}

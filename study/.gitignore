@@ -1,0 +1,6 @@
+nodes.json
+__pycache__/
+results/*/*/raw/
+results/*/smoke-*/
+pickbench/pickbench
+pickbench/pickbench-options

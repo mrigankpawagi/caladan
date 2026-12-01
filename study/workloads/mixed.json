@@ -1,0 +1,92 @@
+{
+ "id": "mixed",
+ "title": "Every hint given; class and deadline disagree (bulk is due before loose)",
+ "server_kthreads": 4,
+ "_batch_hint": "pending decision (DESIGN-NOTES item 4): batch's hint is low:550:50 (deadline = its SLO); for no deadline change it to low:0:50",
+ "kinds": [
+  {
+   "name": "tight",
+   "service_us": 5,
+   "weight": 0.2,
+   "hint": "high:100:5"
+  },
+  {
+   "name": "loose",
+   "service_us": 5,
+   "weight": 0.5,
+   "hint": "high:500:5"
+  },
+  {
+   "name": "bulk",
+   "service_us": 50,
+   "weight": 0.2,
+   "hint": "normal:300:50"
+  },
+  {
+   "name": "batch",
+   "service_us": 50,
+   "weight": 0.1,
+   "hint": "low:550:50"
+  }
+ ],
+ "favoured": [
+  "tight",
+  "loose"
+ ],
+ "deferred": [
+  "bulk",
+  "batch"
+ ],
+ "configs": [
+  "fifo",
+  "prio",
+  "prio_edf",
+  "hinted",
+  "edf",
+  "hinted+rx",
+  "prio+cap",
+  "prio+promote",
+  "hinted+cap",
+  "hinted+promote",
+  "edf+cap"
+ ],
+ "aa_pairs": [
+  [
+   "prio_edf",
+   "hinted"
+  ]
+ ],
+ "phases": [
+  "search",
+  "sweep"
+ ],
+ "variants": {
+  "cores2": {
+   "server_kthreads": 2,
+   "configs": [
+    "fifo",
+    "hinted",
+    "edf"
+   ],
+   "aa_pairs": []
+  },
+  "cores6": {
+   "server_kthreads": 6,
+   "configs": [
+    "fifo",
+    "hinted",
+    "edf"
+   ],
+   "aa_pairs": []
+  },
+  "cores8": {
+   "server_kthreads": 8,
+   "configs": [
+    "fifo",
+    "hinted",
+    "edf"
+   ],
+   "aa_pairs": []
+  }
+ }
+}

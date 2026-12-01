@@ -1,0 +1,41 @@
+{
+ "id": "duration-mislabeled",
+ "title": "duration with 10% of long requests claiming 5 us",
+ "server_kthreads": 4,
+ "kinds": [
+  {
+   "name": "short",
+   "service_us": 5,
+   "weight": 0.8,
+   "hint": "normal:0:5"
+  },
+  {
+   "name": "long",
+   "service_us": 50,
+   "weight": 0.18,
+   "hint": "normal:0:50"
+  },
+  {
+   "name": "liar",
+   "service_us": 50,
+   "weight": 0.02,
+   "hint": "normal:0:5"
+  }
+ ],
+ "favoured": [
+  "short"
+ ],
+ "deferred": [
+  "long",
+  "liar"
+ ],
+ "configs": [
+  "fifo",
+  "hinted"
+ ],
+ "aa_pairs": [],
+ "phases": [
+  "search",
+  "sweep"
+ ]
+}

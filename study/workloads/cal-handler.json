@@ -1,0 +1,43 @@
+{
+ "id": "cal-handler",
+ "title": "Calibration: in-place handler time of each service time at light load (defines rho)",
+ "server_kthreads": 4,
+ "kinds": [
+  {
+   "name": "s1",
+   "service_us": 1,
+   "weight": 1
+  },
+  {
+   "name": "s2",
+   "service_us": 2,
+   "weight": 1
+  },
+  {
+   "name": "s5",
+   "service_us": 5,
+   "weight": 1
+  },
+  {
+   "name": "s10",
+   "service_us": 10,
+   "weight": 1
+  },
+  {
+   "name": "s50",
+   "service_us": 50,
+   "weight": 1
+  }
+ ],
+ "configs": [
+  "fifo"
+ ],
+ "aa_pairs": [],
+ "phases": [
+  "levels"
+ ],
+ "rps": [
+  20000
+ ],
+ "measure_s": 6
+}

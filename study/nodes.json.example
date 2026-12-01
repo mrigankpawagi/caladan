@@ -1,0 +1,15 @@
+{
+ "_note": "Copy to nodes.json (not committed). Two nodes: server and client, each an ssh target with its IP on the experiment LAN. Per-node keys (nic_pci, iokernel_args, netmask, gateway) may sit in the node's object or at the top level. iokernel_args: e.g. 'ias noht' on Intel xl170; on AMD nodes (d7525, c6525) check the core layout with lscpu and the IOKernel's needs, e.g. 'ias nobw noht'. build_config: extra build/config settings (CONFIG_THREAD_HINTS and CONFIG_SCHED_TRACE are set by run.py). clock_cmd: replaces the default clock pinning (performance governor, intel no_turbo or cpufreq boost off).",
+ "server": {"ssh": "user@<server>.cloudlab.us", "ip": "10.10.1.1", "nic_pci": "0000:41:00.0"},
+ "client": {"ssh": "user@<client>.cloudlab.us", "ip": "10.10.1.2", "nic_pci": "0000:41:00.0"},
+ "netmask": "255.255.255.0",
+ "gateway": "10.10.1.254",
+ "port": 5000,
+ "iokernel_args": "ias noht",
+ "repo": "~/caladan",
+ "repo_stock": "~/caladan-stock",
+ "client_kthreads": 8,
+ "cargo_env": "PATH=$HOME/.cargo/bin:$PATH",
+ "build_config": {},
+ "make_jobs": 0
+}
