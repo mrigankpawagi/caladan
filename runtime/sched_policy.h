@@ -36,23 +36,30 @@
  * the time since it was last readied (enqueue_tsc), and neither ever moves
  * a helper thread or puts a thread ahead of one:
  *
- *   +cap      (runtime_sched_cap_us <normal> <low>) a NORMAL or LOW thread
- *             that has waited more than its class's cap is overdue. Overdue
- *             threads run before all other threads, the longest-waiting
- *             first; the others keep the policy's order. HIGH has no cap.
- *             Under edf the caps still go by the thread's class.
+ *   +cap      (runtime_sched_cap_us <high> <normal> <low>) a thread that
+ *             has waited more than its class's cap (0 = no cap) is overdue.
+ *             Overdue threads run before all others, the longest-waiting
+ *             first, whatever their class; the others keep the policy's
+ *             order. Runtime service threads (key class HIGH) use the HIGH
+ *             cap. HIGH needs a cap of its own: in overload some NORMAL or
+ *             LOW thread is always overdue, and without one HIGH and the
+ *             service threads would never run. Under edf the caps still go
+ *             by the thread's class.
  *   +promote  (runtime_sched_promote_us <X>) each X of waiting raises a
  *             thread one class (LOW to NORMAL to HIGH, never further): it
  *             is ordered by its key with the raised class (deadline and
- *             service time unchanged).
+ *             service time unchanged). Under prio_edf and hinted, a raised
+ *             thread with a deadline or service time therefore runs before
+ *             HIGH threads without them, runtime service threads included.
  *
  * Each is a separate choose function, chosen at startup, so with both off
  * the loop above is unchanged. They cost one rdtsc() per pick and, per
- * queued thread, a load of enqueue_tsc and one compare (+cap), or two
- * compares and a clamp of the class (+promote; the multiples X and 2X are
- * worked out once per pick, so there is no division). They are offered
- * only where they change the order: neither under fifo (already oldest
- * first), and +promote not under edf (which ignores the class).
+ * queued thread, a load of enqueue_tsc and a compare against a threshold
+ * picked by class (+cap; the three thresholds now - cap are worked out once
+ * per pick), or two compares and a clamp of the class (+promote; now - X
+ * and now - 2X likewise, so there is no division). They are offered only
+ * where they change the order: neither under fifo (already oldest first),
+ * and +promote not under edf (which ignores the class).
  *
  * A policy is a choose function. Contract:
  *  - it is called with k->lock held and preemption disabled, only when the
@@ -147,8 +154,8 @@ static inline thread_t *sched_rq_at(const struct kthread *k, uint32_t i)
 
 /*
  * +cap and +promote settings in TSC cycles, set once at startup (0 = off):
- * the cap of each key class (only NORMAL and LOW may have one) and the
- * promotion step X.
+ * the cap of each key class (index 0, the helper class, is never set) and
+ * the promotion step X.
  */
 static uint64_t sched_cap_tsc[4];
 static uint64_t sched_promote_tsc;
@@ -160,16 +167,13 @@ static inline uint64_t sched_tsc_ago(uint64_t now, uint64_t ago)
 }
 
 /*
- * Fills @od[c] for +cap: a thread of key class c is overdue at @now if it
- * was readied before @od[c]. A class without a cap gets 0, which no thread
- * is readied before.
+ * For +cap: a thread whose class has cap @cap is overdue at @now if it was
+ * readied before the returned value. No cap gives 0, which no thread is
+ * readied before.
  */
-static inline void sched_cap_thresholds(uint64_t now, uint64_t od[4])
+static inline uint64_t sched_cap_since(uint64_t now, uint64_t cap)
 {
-	int c;
-
-	for (c = 0; c < 4; c++)
-		od[c] = sched_cap_tsc[c] ? sched_tsc_ago(now, sched_cap_tsc[c]) : 0;
+	return cap ? sched_tsc_ago(now, cap) : 0;
 }
 
 /*
@@ -187,6 +191,21 @@ static inline uint64_t sched_promote_key(uint64_t key, uint64_t enq,
 	return (key & ~SCHED_KEY_CLASS_MASK) | (cls << SCHED_KEY_CLASS_SHIFT);
 }
 
+/* +cap: whether a thread with sort key @key, readied at @enq, is overdue */
+static inline bool sched_overdue(uint64_t key, uint64_t enq, uint64_t now)
+{
+	return enq < sched_cap_since(now,
+				     sched_cap_tsc[key >> SCHED_KEY_CLASS_SHIFT]);
+}
+
+/* +promote: whether such a thread now runs in a higher class than its own */
+static inline bool sched_promoted(uint64_t key, uint64_t enq, uint64_t now)
+{
+	return sched_promote_tsc && (key >> SCHED_KEY_CLASS_SHIFT) != 0 &&
+	       sched_promote_key(key, enq, sched_tsc_ago(now, sched_promote_tsc),
+				 sched_tsc_ago(now, 2 * sched_promote_tsc)) < key;
+}
+
 /*
  * SCHED_CHOOSE_MIN with +cap: the overdue thread readied first (earliest
  * ring slot among equals) if there is one, otherwise as SCHED_CHOOSE_MIN.
@@ -194,20 +213,22 @@ static inline uint64_t sched_promote_key(uint64_t key, uint64_t enq,
 #define SCHED_CHOOSE_MIN_CAP(k, n, f)					\
 ({									\
 	uint32_t __i, __best = 0, __od_best = UINT32_MAX;		\
-	uint64_t __min = UINT64_MAX, __oldest = UINT64_MAX, __od[4];	\
+	uint64_t __min = UINT64_MAX, __oldest = UINT64_MAX, __now = rdtsc(); \
+	uint64_t __od1 = sched_cap_since(__now, sched_cap_tsc[1]);	\
+	uint64_t __od2 = sched_cap_since(__now, sched_cap_tsc[2]);	\
+	uint64_t __od3 = sched_cap_since(__now, sched_cap_tsc[3]);	\
 									\
-	sched_cap_thresholds(rdtsc(), __od);				\
 	for (__i = 0; __i < (n); __i++) {				\
 		const thread_t *__th = sched_rq_at((k), __i);		\
 		uint64_t key = __th->sched_key;				\
-		uint64_t __v = (f);					\
+		uint64_t __v = (f), __cls = key >> SCHED_KEY_CLASS_SHIFT; \
 									\
-		if ((key >> SCHED_KEY_CLASS_SHIFT) == 0) {		\
+		if (__cls == 0) {					\
 			__od_best = __i;				\
 			break;						\
 		}							\
-		if (__th->enqueue_tsc <					\
-		    __od[key >> SCHED_KEY_CLASS_SHIFT]) {		\
+		if (__th->enqueue_tsc < (__cls == 1 ? __od1 :		\
+					 __cls == 2 ? __od2 : __od3)) {	\
 			if (__th->enqueue_tsc < __oldest) {		\
 				__oldest = __th->enqueue_tsc;		\
 				__od_best = __i;			\
@@ -345,3 +366,19 @@ static const struct sched_policy sched_policies[] = {
 	{ "hinted",	choose_hinted,	 choose_hinted_cap,   choose_hinted_promote },
 	{ "edf",	choose_edf,	 choose_edf_cap,      NULL },
 };
+
+/*
+ * The choose function for @p with +cap and/or +promote, or NULL if that is
+ * not offered: both at once, either under fifo, or +promote under edf.
+ */
+static inline sched_choose_fn_t sched_choose_with(const struct sched_policy *p,
+						  bool cap, bool promote)
+{
+	if (cap && promote)
+		return NULL;
+	if (cap)
+		return p->choose_cap;
+	if (promote)
+		return p->choose_promote;
+	return p->choose;
+}

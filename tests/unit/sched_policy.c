@@ -13,7 +13,9 @@
  *     their maximum, "none" after every real value)
  *   - +cap and +promote: each policy's variant against a reference that
  *     works out the overdue set or the raised classes from the waits, on
- *     random runqueues and waits, and on hand-written cases
+ *     random runqueues and waits, and on hand-written cases; the overdue
+ *     and promoted tests the statistics use; and which policy and option
+ *     combinations are offered
  *
  * It runs on the host, without an IOKernel or the runtime library, and
  * supplies its own thread_t and kthread. From the repository root:
@@ -116,7 +118,7 @@ static uint64_t ref_wait(const thread_t *t)
 	return t->enqueue_tsc < test_now ? test_now - t->enqueue_tsc : 0;
 }
 
-/* reference +cap: waited more than its class's cap */
+/* reference +cap: waited more than its class's cap (helpers have none) */
 static bool ref_overdue(const thread_t *t)
 {
 	return ref_opt == OPT_CAP && ref_cap[t->prio_class] &&
@@ -243,18 +245,66 @@ static int check_limits(void)
 }
 
 /* sets the option settings for both the policies and the reference */
-static void set_opt(int opt, uint64_t cap_normal, uint64_t cap_low,
-		    uint64_t step)
+static void set_opt(int opt, uint64_t cap_high, uint64_t cap_normal,
+		    uint64_t cap_low, uint64_t step)
 {
 	ref_opt = opt;
 	memset(ref_cap, 0, sizeof(ref_cap));
+	ref_cap[THREAD_PRIO_HIGH] = cap_high;
 	ref_cap[THREAD_PRIO_NORMAL] = cap_normal;
 	ref_cap[THREAD_PRIO_LOW] = cap_low;
 	ref_step = step;
 	memset(sched_cap_tsc, 0, sizeof(sched_cap_tsc));
+	sched_cap_tsc[sched_key_class[THREAD_PRIO_HIGH]] = cap_high;
 	sched_cap_tsc[sched_key_class[THREAD_PRIO_NORMAL]] = cap_normal;
 	sched_cap_tsc[sched_key_class[THREAD_PRIO_LOW]] = cap_low;
 	sched_promote_tsc = step;
+}
+
+/* the predicates sched_count_pick() uses, against the reference */
+static int check_predicates(const struct kthread *k, uint32_t n)
+{
+	int fails = 0;
+	uint32_t i;
+
+	for (i = 0; i < n; i++) {
+		const thread_t *t = sched_rq_at(k, i);
+
+		if (sched_overdue(t->sched_key, t->enqueue_tsc, test_now) !=
+		    ref_overdue(t))
+			fails += printf("sched_overdue disagrees (class %d)\n",
+					t->prio_class) > 0;
+		if (sched_promoted(t->sched_key, t->enqueue_tsc, test_now) !=
+		    (ref_eff_class(t) < ref_class(t)))
+			fails += printf("sched_promoted disagrees (class %d)\n",
+					t->prio_class) > 0;
+	}
+	return fails;
+}
+
+/* which policy and option combinations are offered */
+static int check_offered(void)
+{
+	static const struct { const char *pol; bool cap, promote; } ok[] = {
+		{ "prio", 1, 1 }, { "prio_edf", 1, 1 }, { "hinted", 1, 1 },
+		{ "edf", 1, 0 }, { "fifo", 0, 0 },
+	};
+	int fails = 0;
+	size_t i;
+
+	for (i = 0; i < sizeof(ok) / sizeof(ok[0]); i++) {
+		const struct sched_policy *p = find_policy(ok[i].pol);
+
+		if (sched_choose_with(p, false, false) != p->choose)
+			fails += printf("%s: no option, not its choose\n", p->name) > 0;
+		if (!!sched_choose_with(p, true, false) != ok[i].cap)
+			fails += printf("%s: +cap offered wrongly\n", p->name) > 0;
+		if (!!sched_choose_with(p, false, true) != ok[i].promote)
+			fails += printf("%s: +promote offered wrongly\n", p->name) > 0;
+		if (sched_choose_with(p, true, true))
+			fails += printf("%s: +cap with +promote offered\n", p->name) > 0;
+	}
+	return fails;
 }
 
 /* random waits around the settings, so thresholds and ties are common */
@@ -274,9 +324,9 @@ static void fill_waits(struct kthread *k, uint32_t n)
 struct opt_case {
 	const char	*what;
 	int		opt;
-	uint64_t	cap_normal, cap_low, step;
+	uint64_t	cap_high, cap_normal, cap_low, step;
 	uint32_t	n;
-	struct { uint8_t cls; uint64_t dl, wait; } th[4];
+	struct { uint8_t cls; uint64_t dl, wait; } th[6];
 	int		want[5];	/* by policy, in pols[] order; -1 = not offered */
 };
 
@@ -288,47 +338,54 @@ struct opt_case {
 static const char *const pols[] = { "fifo", "prio", "prio_edf", "hinted", "edf" };
 
 static const struct opt_case opt_cases[] = {
-	/* +cap (caps 100 NORMAL, 300 LOW) */
-	{ "overdue NORMAL beats HIGH", OPT_CAP, 100, 300, 0, 2,
+	/* +cap (caps 50 HIGH, 100 NORMAL, 300 LOW unless stated) */
+	{ "overdue NORMAL beats HIGH", OPT_CAP, 50, 100, 300, 0, 2,
 	  { { H, 10, 0 }, { N, 0, 101 } }, { -1, 1, 1, 1, 1 } },
-	{ "NORMAL at its cap is not overdue", OPT_CAP, 100, 300, 0, 2,
+	{ "NORMAL at its cap is not overdue", OPT_CAP, 50, 100, 300, 0, 2,
 	  { { H, 0, 0 }, { N, 0, 100 } }, { -1, 0, 0, 0, 0 } },
-	{ "LOW under its cap waits", OPT_CAP, 100, 300, 0, 2,
+	{ "LOW under its cap waits", OPT_CAP, 50, 100, 300, 0, 2,
 	  { { H, 0, 0 }, { L, 0, 250 } }, { -1, 0, 0, 0, 0 } },
-	{ "overdue: longest wait first", OPT_CAP, 100, 300, 0, 3,
+	{ "overdue: longest wait first", OPT_CAP, 50, 100, 300, 0, 3,
 	  { { L, 0, 301 }, { N, 0, 150 }, { N, 5, 400 } }, { -1, 2, 2, 2, 2 } },
-	{ "HIGH is never overdue", OPT_CAP, 100, 300, 0, 2,
+	{ "HIGH without a cap is never overdue", OPT_CAP, 0, 100, 300, 0, 2,
 	  { { N, 0, 50 }, { H, 0, 100000 } }, { -1, 1, 1, 1, 0 } },
-	{ "no LOW cap", OPT_CAP, 100, 0, 0, 2,
+	{ "overload: an overdue HIGH runs by age", OPT_CAP, 50, 100, 300, 0, 6,
+	  { { N, 0, 150 }, { N, 1, 160 }, { L, 0, 310 }, { N, 0, 170 },
+	    { H, 0, 400 }, { N, 0, 190 } }, { -1, 4, 4, 4, 4 } },
+	{ "overload: older threads before a newly overdue HIGH", OPT_CAP, 50, 100, 300, 0, 6,
+	  { { N, 0, 150 }, { N, 1, 160 }, { L, 0, 310 }, { N, 0, 170 },
+	    { H, 0, 60 }, { N, 0, 190 } }, { -1, 2, 2, 2, 2 } },
+	{ "service thread (HIGH key, no hints) uses the HIGH cap", OPT_CAP,
+	  50, 100, 300, 0, 3, { { N, 0, 120 }, { L, 5, 350 }, { H, 0, 360 } },
+	  { -1, 2, 2, 2, 2 } },
+	{ "no LOW cap", OPT_CAP, 50, 100, 0, 0, 2,
 	  { { N, 0, 0 }, { L, 0, 100000 } }, { -1, 0, 0, 0, 0 } },
-	{ "helper still first", OPT_CAP, 100, 300, 0, 3,
-	  { { N, 0, 500 }, { L, 0, 500 }, { S, 0, 0 } }, { -1, 2, 2, 2, 2 } },
-	{ "readied after now: not overdue", OPT_CAP, 100, 300, 0, 2,
+	{ "helper still first", OPT_CAP, 50, 100, 300, 0, 3,
+	  { { N, 0, 500 }, { H, 0, 500 }, { S, 0, 0 } }, { -1, 2, 2, 2, 2 } },
+	{ "readied after now: not overdue", OPT_CAP, 50, 100, 300, 0, 2,
 	  { { H, 0, 0 }, { N, 0, (uint64_t)-5 } }, { -1, 0, 0, 0, 0 } },
-	{ "edf: overdue NORMAL beats an earlier deadline", OPT_CAP, 100, 300, 0, 2,
-	  { { H, 10, 0 }, { N, 0, 200 } }, { -1, 1, 1, 1, 1 } },
 	/* +promote (X = 100) */
-	{ "LOW promoted twice after 2X ties HIGH", OPT_PROMOTE, 0, 0, 100, 2,
+	{ "LOW promoted twice after 2X ties HIGH", OPT_PROMOTE, 0, 0, 0, 100, 2,
 	  { { L, 0, 201 }, { H, 0, 0 } }, { -1, 0, 0, 0, -1 } },
-	{ "LOW promoted twice: deadline decides", OPT_PROMOTE, 0, 0, 100, 2,
+	{ "LOW promoted twice: deadline decides", OPT_PROMOTE, 0, 0, 0, 100, 2,
 	  { { H, 20, 0 }, { L, 10, 201 } }, { -1, 0, 1, 1, -1 } },
-	{ "LOW promoted once: still below HIGH", OPT_PROMOTE, 0, 0, 100, 2,
+	{ "LOW promoted once: still below HIGH", OPT_PROMOTE, 0, 0, 0, 100, 2,
 	  { { H, 20, 0 }, { L, 10, 150 } }, { -1, 0, 0, 0, -1 } },
-	{ "LOW promoted once beats NORMAL by deadline", OPT_PROMOTE, 0, 0, 100, 2,
+	{ "LOW promoted once beats NORMAL by deadline", OPT_PROMOTE, 0, 0, 0, 100, 2,
 	  { { N, 20, 0 }, { L, 10, 150 } }, { -1, 0, 1, 1, -1 } },
-	{ "LOW at X is not promoted", OPT_PROMOTE, 0, 0, 100, 2,
+	{ "LOW at X is not promoted", OPT_PROMOTE, 0, 0, 0, 100, 2,
 	  { { N, 20, 0 }, { L, 10, 100 } }, { -1, 0, 0, 0, -1 } },
-	{ "NORMAL never above HIGH", OPT_PROMOTE, 0, 0, 100, 2,
+	{ "NORMAL never above HIGH", OPT_PROMOTE, 0, 0, 0, 100, 2,
 	  { { H, 10, 0 }, { N, 20, 100000 } }, { -1, 0, 0, 0, -1 } },
-	{ "never into the helper class", OPT_PROMOTE, 0, 0, 100, 3,
+	{ "never into the helper class", OPT_PROMOTE, 0, 0, 0, 100, 3,
 	  { { L, 0, 100000 }, { H, 0, 100000 }, { S, 0, 0 } }, { -1, 2, 2, 2, -1 } },
-	{ "service time after promotion", OPT_PROMOTE, 0, 0, 100, 2,
+	{ "service time after promotion", OPT_PROMOTE, 0, 0, 0, 100, 2,
 	  { { H, 0, 0 }, { N, 0, 101 } }, { -1, 0, 0, 1, -1 } },
 };
 
 static int check_opt_cases(void)
 {
-	thread_t ths[4];
+	thread_t ths[6];
 	struct kthread k;
 	int fails = 0;
 	size_t c, p;
@@ -337,7 +394,8 @@ static int check_opt_cases(void)
 	for (c = 0; c < sizeof(opt_cases) / sizeof(opt_cases[0]); c++) {
 		const struct opt_case *oc = &opt_cases[c];
 
-		set_opt(oc->opt, oc->cap_normal, oc->cap_low, oc->step);
+		set_opt(oc->opt, oc->cap_high, oc->cap_normal, oc->cap_low,
+			oc->step);
 		k.rq_tail = RUNTIME_RQ_SIZE - 1;	/* wrap around the ring */
 		k.rq_head = k.rq_tail + oc->n;
 		for (i = 0; i < oc->n; i++) {
@@ -366,8 +424,9 @@ static int check_opt_cases(void)
 				fails += printf("case \"%s\", %s: reference disagrees\n",
 						oc->what, pols[p]) > 0;
 		}
+		fails += check_predicates(&k, oc->n);
 	}
-	set_opt(OPT_NONE, 0, 0, 0);
+	set_opt(OPT_NONE, 0, 0, 0, 0);
 	return fails;
 }
 
@@ -388,13 +447,13 @@ static int check_early_clock(void)
 	b.sched_key = sched_key_make(b.prio_class, b.deadline_us, 0);
 	b.enqueue_tsc = 0;	/* waited 150 */
 
-	set_opt(OPT_CAP, 100, 200, 0);	/* LOW's cap reaches before time 0 */
+	set_opt(OPT_CAP, 0, 100, 200, 0);	/* LOW's cap reaches before time 0 */
 	if (choose_prio_cap(&k, 2) != 0)
 		fails += printf("+cap: a cap before time 0 made LOW overdue\n") > 0;
-	set_opt(OPT_PROMOTE, 0, 0, 100);	/* once, not twice: still below HIGH */
+	set_opt(OPT_PROMOTE, 0, 0, 0, 100);	/* once, not twice: still below HIGH */
 	if (choose_prio_edf_promote(&k, 2) != 0)
 		fails += printf("+promote: 2X before time 0 promoted twice\n") > 0;
-	set_opt(OPT_NONE, 0, 0, 0);
+	set_opt(OPT_NONE, 0, 0, 0, 0);
 	return fails;
 }
 
@@ -405,7 +464,7 @@ int main(void)
 	int t, fails;
 	size_t p;
 
-	fails = check_limits() + check_early_clock();
+	fails = check_limits() + check_offered() + check_early_clock();
 	test_now = 1000000;
 	fails += check_opt_cases();
 
@@ -440,10 +499,11 @@ int main(void)
 				if (!fn)
 					continue;
 				if (opt == OPT_CAP)
-					set_opt(opt, rand() % 4 ? 100 : 0,
+					set_opt(opt, rand() % 4 ? 50 : 0,
+						rand() % 4 ? 100 : 0,
 						rand() % 4 ? 250 : 0, 0);
 				else
-					set_opt(opt, 0, 0, 60 + rand() % 80);
+					set_opt(opt, 0, 0, 0, 60 + rand() % 80);
 				got = fn(&k, n);
 				want = ref_choose(pols[p], &k, n);
 				if (got != want)
@@ -451,9 +511,10 @@ int main(void)
 							pols[p], opt == OPT_CAP ?
 							"+cap" : "+promote",
 							got, want) > 0;
+				fails += check_predicates(&k, n);
 			}
 		}
-		set_opt(OPT_NONE, 0, 0, 0);
+		set_opt(OPT_NONE, 0, 0, 0, 0);
 	}
 	printf("%s (%d failures)\n", fails ? "FAIL" : "PASS", fails);
 	return fails != 0;

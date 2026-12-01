@@ -180,7 +180,7 @@ bool sched_stats_enabled;
 /* process arrived packets before the runqueue (runtime_sched_softirq_first) */
 bool sched_softirq_first;
 /* +cap and +promote as configured, in microseconds (0 = off; sched_policy.h) */
-unsigned int sched_cap_us[2];	/* NORMAL, LOW */
+unsigned int sched_cap_us[3];	/* HIGH, NORMAL, LOW */
 unsigned int sched_promote_us;
 
 /*
@@ -251,39 +251,38 @@ int sched_policy_index(void)
  */
 int sched_starvation_setup(void)
 {
-	bool cap = sched_cap_us[0] || sched_cap_us[1];
+	static const uint8_t prio[3] = {
+		THREAD_PRIO_HIGH, THREAD_PRIO_NORMAL, THREAD_PRIO_LOW };
+	bool cap = sched_cap_us[0] || sched_cap_us[1] || sched_cap_us[2];
+	sched_choose_fn_t fn = sched_choose_with(sched_policy, cap,
+						 sched_promote_us);
+	int i;
 
 	if (cap && sched_promote_us) {
 		log_err("runtime_sched_cap_us and runtime_sched_promote_us "
 			"cannot be combined");
 		return -EINVAL;
 	}
+	if (!fn) {
+		log_err("%s has no effect under runtime_sched_policy %s",
+			cap ? "runtime_sched_cap_us" : "runtime_sched_promote_us",
+			sched_policy->name);
+		return -EINVAL;
+	}
 
 	if (cap) {
-		if (!sched_policy->choose_cap) {
-			log_err("runtime_sched_cap_us has no effect under "
-				"runtime_sched_policy %s", sched_policy->name);
-			return -EINVAL;
-		}
-		sched_cap_tsc[sched_key_class[THREAD_PRIO_NORMAL]] =
-			(uint64_t)sched_cap_us[0] * cycles_per_us;
-		sched_cap_tsc[sched_key_class[THREAD_PRIO_LOW]] =
-			(uint64_t)sched_cap_us[1] * cycles_per_us;
-		sched_choose = sched_policy->choose_cap;
-		log_info("cfg: wait caps (+cap): NORMAL %u us, LOW %u us "
-			 "(0 = none)", sched_cap_us[0], sched_cap_us[1]);
+		for (i = 0; i < 3; i++)
+			sched_cap_tsc[sched_key_class[prio[i]]] =
+				(uint64_t)sched_cap_us[i] * cycles_per_us;
+		log_info("cfg: wait caps (+cap): HIGH %u us, NORMAL %u us, "
+			 "LOW %u us (0 = none)", sched_cap_us[0],
+			 sched_cap_us[1], sched_cap_us[2]);
 	} else if (sched_promote_us) {
-		if (!sched_policy->choose_promote) {
-			log_err("runtime_sched_promote_us has no effect under "
-				"runtime_sched_policy %s", sched_policy->name);
-			return -EINVAL;
-		}
 		sched_promote_tsc = (uint64_t)sched_promote_us * cycles_per_us;
-		sched_choose = sched_policy->choose_promote;
 		log_info("cfg: promotion (+promote): one class per %u us waited",
 			 sched_promote_us);
 	}
-
+	sched_choose = fn;
 	return 0;
 }
 
@@ -308,7 +307,7 @@ BUILD_ASSERT(STAT_WAIT_CYCLES_SOFTIRQ ==
 static void sched_count_pick(struct kthread *k, uint32_t n, uint32_t best,
 			     thread_t *th)
 {
-	uint64_t now = rdtsc(), key_cls = th->sched_key >> SCHED_KEY_CLASS_SHIFT;
+	uint64_t now = rdtsc();
 	uint8_t cls = sched_key_class[th->prio_class];
 	/* runtime service threads (HIGH) count with the helper threads */
 	uint8_t bucket = th->runtime_thread ? THREAD_PRIO_SOFTIRQ : th->prio_class;
@@ -333,15 +332,10 @@ static void sched_count_pick(struct kthread *k, uint32_t n, uint32_t best,
 			k->stats[STAT_DEADLINE_MISS_AT_PICK]++;
 	}
 
-	/* sched_cap_tsc and sched_promote_tsc are all 0 unless turned on */
-	if (sched_cap_tsc[key_cls] &&
-	    th->enqueue_tsc < sched_tsc_ago(now, sched_cap_tsc[key_cls]))
+	/* both are false unless their option is on (all settings 0) */
+	if (sched_overdue(th->sched_key, th->enqueue_tsc, now))
 		k->stats[STAT_PICK_OVERDUE]++;
-	if (sched_promote_tsc && key_cls &&
-	    sched_promote_key(th->sched_key, th->enqueue_tsc,
-			      sched_tsc_ago(now, sched_promote_tsc),
-			      sched_tsc_ago(now, 2 * sched_promote_tsc)) <
-	    th->sched_key)
+	if (sched_promoted(th->sched_key, th->enqueue_tsc, now))
 		k->stats[STAT_PICK_PROMOTED]++;
 }
 

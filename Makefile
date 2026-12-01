@@ -72,13 +72,22 @@ shim:
 
 .PHONY: shim
 
-# host-only unit test of the scheduling policies (needs no IOKernel)
+# host-only unit tests of the scheduling policies and their config options
+# (need no IOKernel); sched_cfg is built with and without hint support
 tests/unit/sched_policy: tests/unit/sched_policy.c runtime/sched_policy.h
 	$(CC) -O2 -Wall -o $@ $<
 
+tests/unit/sched_cfg: tests/unit/sched_cfg.c runtime/cfg.c runtime/defs.h
+	$(CC) -O2 -Wall -D_GNU_SOURCE -I./inc -DCONFIG_THREAD_HINTS -o $@ $<
+
+tests/unit/sched_cfg_nohints: tests/unit/sched_cfg.c runtime/cfg.c runtime/defs.h
+	$(CC) -O2 -Wall -D_GNU_SOURCE -I./inc -o $@ $<
+
 .PHONY: check-sched-policy
-check-sched-policy: tests/unit/sched_policy
+check-sched-policy: tests/unit/sched_policy tests/unit/sched_cfg tests/unit/sched_cfg_nohints
 	./tests/unit/sched_policy
+	./tests/unit/sched_cfg
+	./tests/unit/sched_cfg_nohints
 
 # general build rules for all targets
 src = $(base_src) $(net_src) $(runtime_src) $(iokernel_src) $(test_src)
@@ -112,5 +121,6 @@ submodules-clean:
 .PHONY: clean
 clean:
 	rm -f $(obj) $(dep) libbase.a libnet.a libruntime.a \
-	iokerneld $(test_targets) tests/unit/sched_policy
+	iokerneld $(test_targets) tests/unit/sched_policy tests/unit/sched_cfg \
+	tests/unit/sched_cfg_nohints
 	$(MAKE) -C shim/ clean

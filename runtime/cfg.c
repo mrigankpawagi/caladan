@@ -269,57 +269,63 @@ static int parse_runtime_sched_stats(const char *name, const char *val)
 /* the longest wait runtime_sched_cap_us and runtime_sched_promote_us take */
 #define SCHED_WAIT_MAX_US	1000000
 
-/* parses a wait in microseconds, 0 to SCHED_WAIT_MAX_US */
-static int str_to_wait_us(const char *str, unsigned int *us)
+/*
+ * Parses @n waits in microseconds, each 0 to SCHED_WAIT_MAX_US: @val and
+ * then the rest of the line, which must hold nothing more. Returns 0, or
+ * -EINVAL (and logs why) for a bad line or, without CONFIG_THREAD_HINTS, a
+ * non-zero wait.
+ */
+static int parse_waits_us(const char *name, const char *val, unsigned int *us,
+			  int n)
 {
 	long tmp;
+	int i;
 
-	if (!str || str_to_long(str, &tmp) || tmp < 0 || tmp > SCHED_WAIT_MAX_US)
-		return -EINVAL;
-	*us = tmp;
-	return 0;
-}
-
-static int parse_runtime_sched_cap_us(const char *name, const char *val)
-{
-	unsigned int normal_us, low_us;
-
-	if (str_to_wait_us(val, &normal_us) ||
-	    str_to_wait_us(strtok(NULL, " \n"), &low_us) ||
-	    strtok(NULL, " \n")) {
-		log_err("runtime_sched_cap_us takes two waits in microseconds, "
-			"for NORMAL and LOW, each 0 (no cap) to %d",
-			SCHED_WAIT_MAX_US);
+	for (i = 0; i < n; i++) {
+		if (i)
+			val = strtok(NULL, " \n");
+		if (!val || str_to_long(val, &tmp) || tmp < 0 ||
+		    tmp > SCHED_WAIT_MAX_US)
+			break;
+		us[i] = tmp;
+	}
+	if (i < n || strtok(NULL, " \n")) {
+		log_err("%s takes %d wait(s) in microseconds, each 0 to %d",
+			name, n, SCHED_WAIT_MAX_US);
 		return -EINVAL;
 	}
 #ifndef CONFIG_THREAD_HINTS
-	if (normal_us || low_us) {
-		log_err("runtime_sched_cap_us needs a build with CONFIG_THREAD_HINTS=y");
-		return -EINVAL;
+	for (i = 0; i < n; i++) {
+		if (us[i]) {
+			log_err("%s needs a build with CONFIG_THREAD_HINTS=y",
+				name);
+			return -EINVAL;
+		}
 	}
 #endif
-	sched_cap_us[0] = normal_us;
-	sched_cap_us[1] = low_us;
 	return 0;
 }
 
+/* runtime_sched_cap_us <high> <normal> <low> (+cap; 0 = no cap) */
+static int parse_runtime_sched_cap_us(const char *name, const char *val)
+{
+	unsigned int us[3];
+	int ret = parse_waits_us(name, val, us, 3);
+
+	if (!ret)
+		memcpy(sched_cap_us, us, sizeof(us));
+	return ret;
+}
+
+/* runtime_sched_promote_us <X> (+promote; 0 = off) */
 static int parse_runtime_sched_promote_us(const char *name, const char *val)
 {
 	unsigned int us;
+	int ret = parse_waits_us(name, val, &us, 1);
 
-	if (str_to_wait_us(val, &us)) {
-		log_err("runtime_sched_promote_us takes a wait in microseconds, "
-			"0 (off) to %d", SCHED_WAIT_MAX_US);
-		return -EINVAL;
-	}
-#ifndef CONFIG_THREAD_HINTS
-	if (us) {
-		log_err("runtime_sched_promote_us needs a build with CONFIG_THREAD_HINTS=y");
-		return -EINVAL;
-	}
-#endif
-	sched_promote_us = us;
-	return 0;
+	if (!ret)
+		sched_promote_us = us;
+	return ret;
 }
 
 static int parse_mac_address(const char *name, const char *val)

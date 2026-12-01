@@ -786,7 +786,7 @@ extern int sched_policy_index(void);
 extern bool sched_policy_active;
 extern bool sched_stats_enabled;
 extern bool sched_softirq_first;
-extern unsigned int sched_cap_us[2];
+extern unsigned int sched_cap_us[3];
 extern unsigned int sched_promote_us;
 extern int sched_starvation_setup(void);
 
