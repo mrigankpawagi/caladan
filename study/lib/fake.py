@@ -30,7 +30,7 @@ class FakeWorld:
     """State shared by the fake server and client nodes."""
 
     def __init__(self, seed=0, faults=0.0, client_limited=0.0, client_max_rps=8e6,
-                 stop_after=0, tap=False):
+                 stop_after=0, tap=False, host_prefix="fake", firmware="14.32.1020"):
         self.files = {}
         self.iok = set()
         self.server = None         # parsed server config while the server runs
@@ -44,6 +44,8 @@ class FakeWorld:
         self.stop_after = stop_after   # simulate an interruption after this many client runs
         self.client_runs = 0
         self.tap = tap                 # every flow lands on server kthread 0 (a tap device)
+        self.host_prefix = host_prefix # hostnames: <prefix>-server, <prefix>-client
+        self.firmware = firmware       # NIC firmware version both nodes report
 
 
 class FakeNode:
@@ -72,6 +74,12 @@ class FakeNode:
             if m:
                 w.builds[(self.name, m.group(2))] = m.group(1)
                 return ""
+            if "ethtool -i" in cmd:
+                return ("dev=fake0\ndriver: mlx5_core\nfirmware-version: %s (FAKE)\n"
+                        "host=%s-%s\ncpu=Fake CPU\nnproc=10\n" % (
+                            w.firmware, w.host_prefix, self.name))
+            if cmd.strip() == "hostname":
+                return "%s-%s\n" % (w.host_prefix, self.name)
             if "scaling_governor" in cmd:
                 return "performance\n1\n     10 cpu MHz\t\t: 2400.000\n"
             if "grep MHz" in cmd:

@@ -31,10 +31,10 @@ class FakeRunTest(unittest.TestCase):
         self.tmp.cleanup()
 
     def d(self, workload, session):
-        return os.path.join(self.res, workload, session)
+        return os.path.join(self.res, session, workload)
 
     def test_search_sweep_and_resume(self):
-        args = ["class", "--fake", "--session", "s", "--results", self.res,
+        args = ["class", "--fake", "--session", "s", "--data", self.res,
                 "--configs", "fifo,prio,hinted+cap", "--no-extra"]
         p = run(*args, "--fake-stop-after", "40", ok=False)
         self.assertNotEqual(p.returncode, 0)
@@ -72,7 +72,7 @@ class FakeRunTest(unittest.TestCase):
             self.assertTrue(R.valid_rows(d, name), name)
 
     def test_faults_are_retried_and_recorded(self):
-        run("deadlines", "--fake", "--session", "f", "--results", self.res, "--configs",
+        run("deadlines", "--fake", "--session", "f", "--data", self.res, "--configs",
             "fifo,hinted", "--repeats", "1", "--fake-faults", "0.08", "--no-extra")
         cells = R.read_csv(os.path.join(self.d("deadlines", "f"), "cells.csv"))
         errs = [c for c in cells if c["status"] == "error"]
@@ -86,12 +86,12 @@ class FakeRunTest(unittest.TestCase):
             self.assertTrue(later or earlier_err, e["cell"])
         missing = {e["cell"] for e in errs} - set(R.ok_cells(self.d("deadlines", "f")))
         if missing:   # resuming finishes them
-            run("deadlines", "--fake", "--session", "f", "--results", self.res, "--configs",
+            run("deadlines", "--fake", "--session", "f", "--data", self.res, "--configs",
                 "fifo,hinted", "--repeats", "1", "--no-extra")
             self.assertFalse(missing - set(R.ok_cells(self.d("deadlines", "f"))))
 
     def test_overhead_knee(self):
-        run("overhead", "--fake", "--session", "k", "--results", self.res,
+        run("overhead", "--fake", "--session", "k", "--data", self.res,
             "--configs", "fifo,fifo#2,hinted")
         d = self.d("overhead", "k")
         ok = R.ok_cells(d)
@@ -113,7 +113,7 @@ class FakeRunTest(unittest.TestCase):
         self.assertEqual(len(keys), len(set(keys)))     # stage-1 extensions number on
 
     def test_skew_probe_and_weights(self):
-        run("class", "--fake", "--variant", "skew", "--session", "w", "--results", self.res,
+        run("class", "--fake", "--variant", "skew", "--session", "w", "--data", self.res,
             "--configs", "hinted", "--repeats", "1", "--phases", "sweep")
         d = self.d("class", "w")
         meta = R.load_meta(d)
@@ -128,27 +128,27 @@ class FakeRunTest(unittest.TestCase):
             self.assertAlmostEqual(got, want, places=2)
 
     def test_overload(self):
-        run("class", "--fake", "--variant", "overload", "--session", "o", "--results", self.res,
+        run("class", "--fake", "--variant", "overload", "--session", "o", "--data", self.res,
             "--configs", "prio,prio+promote", "--repeats", "1")
         rows = [r for r in R.valid_rows(self.d("class", "o"), "summary.csv") if r["group"] == "all"]
         self.assertEqual(sorted({float(r["rho"]) for r in rows}), [1.0, 1.1, 1.2, 1.3])
         self.assertEqual(len(rows), 8)
 
     def test_smoke_and_dry_run(self):
-        p = run("mixed", "--fake", "--smoke", "--session", "sm", "--results", self.res)
+        p = run("mixed", "--fake", "--smoke", "--session", "sm", "--data", self.res)
         self.assertIn("smoke: OK", p.stdout)
         ok = R.ok_cells(self.d("mixed", "sm"))
         self.assertEqual(len(ok), len(S.load_workload("mixed")["configs"]))
         p = run("class", "--dry-run", "--configs", "hinted+promote", "--repeats", "1",
-                "--session", "dr", "--results", self.res)
+                "--session", "dr", "--data", self.res)
         self.assertIn("runtime_sched_promote_us 250", p.stdout)
         self.assertIn("--mode runtime-client", p.stdout)
         self.assertFalse(os.path.exists(self.d("class", "dr")))
 
     def test_sched_stats_on_sweeps_and_overload_only(self):
-        run("class", "--fake", "--session", "st", "--results", self.res, "--configs",
+        run("class", "--fake", "--session", "st", "--data", self.res, "--configs",
             "fifo,hinted+cap", "--repeats", "1")
-        run("class", "--fake", "--variant", "overload", "--session", "st", "--results", self.res,
+        run("class", "--fake", "--variant", "overload", "--session", "st", "--data", self.res,
             "--configs", "hinted", "--repeats", "1")
         d = self.d("class", "st")
         rows = [r for r in R.valid_rows(d, "summary.csv") if r["group"] == "all"]
@@ -164,26 +164,27 @@ class FakeRunTest(unittest.TestCase):
         self.assertTrue(all(float(r["rq_overflow"]) > 0 for r in ctr if r["phase"] == "overload"
                             and float(r["rho"]) >= 1.1))
         p = run("class", "--dry-run", "--configs", "hinted", "--repeats", "1", "--session", "dr2",
-                "--results", self.res)
+                "--data", self.res)
         # one search (no stats), then one sweep (stats)
         out = p.stdout
         self.assertLess(out.index("runtime_sched_policy hinted"), out.index("runtime_sched_stats 1"))
         p = run("overhead", "--dry-run", "--configs", "hinted", "--session", "dr3",
-                "--results", self.res)
+                "--data", self.res)
         self.assertNotIn("runtime_sched_stats", p.stdout)
 
     def test_overload_analysis_p10_and_overflow(self):
-        run("class", "--fake", "--variant", "overload", "--session", "ov", "--results", self.res,
+        run("class", "--fake", "--variant", "overload", "--session", "ov", "--data", self.res,
             "--configs", "fifo,hinted", "--repeats", "1")
+        out = os.path.join(self.res, "out")
         p = subprocess.run([sys.executable, os.path.join(STUDY, "analyze.py"), "ov",
-                            "--results", self.res, "--plots", os.path.join(self.res, "plots")],
+                            "--data", self.res, "--out", out],
                            capture_output=True, text=True, timeout=600,
                            env=dict(os.environ, STUDY_STRICT="1"))
         self.assertEqual(p.returncode, 0, p.stderr[-3000:])
-        with open(os.path.join(self.res, "class", "ov", "tables-overload.md")) as f:
+        with open(os.path.join(out, "class", "tables-overload.md")) as f:
             t = f.read()
         self.assertIn("rq_overflow", t)
-        with open(os.path.join(self.res, "predictions-ov.md")) as f:
+        with open(os.path.join(out, "predictions.md")) as f:
             pr = [l for l in f if l.startswith("| P10 ")][0]
         self.assertIn("rq_overflow", pr)
         self.assertIn("hinted at 1.1: served HIGH", pr)
@@ -192,19 +193,20 @@ class FakeRunTest(unittest.TestCase):
 
     def test_skew_probe_fails_fast(self):
         p = run("class", "--fake", "--fake-tap", "--variant", "skew", "--session", "tap",
-                "--results", self.res, "--repeats", "1")
+                "--data", self.res, "--repeats", "1")
         self.assertIn("skew: some server kthread gets no connection", p.stdout)
         cells = R.read_csv(os.path.join(self.d("class", "tap"), "cells.csv"))
         self.assertEqual([c["cell"] for c in cells], ["probe:skew:fifo:r0"])   # one attempt
 
     def test_two_pairs_in_parallel(self):
-        args = ["--priority", "6", "--fake", "--session", "par", "--results", self.res,
+        args = ["--priority", "6", "--fake", "--session", "par", "--data", self.res,
                 "--repeats", "1", "--phases", "search"]
         procs = [subprocess.Popen([sys.executable, os.path.join(STUDY, "run.py")] + args +
                                   ["--pair", pair], stdout=subprocess.PIPE,
                                   stderr=subprocess.STDOUT, text=True) for pair in ("A", "B")]
         outs = [pr.communicate(timeout=600)[0] for pr in procs]
-        self.assertEqual([pr.returncode for pr in procs], [0, 0], outs)
+        # each skips the variant the other holds: exit 5 (only work the other pair held)
+        self.assertTrue(all(pr.returncode in (0, 5) for pr in procs), outs)
         for w in ("deadlines", "duration"):
             d = self.d(w, "par")
             ok = R.ok_cells(d)
@@ -225,11 +227,11 @@ class FakeRunTest(unittest.TestCase):
 
     def test_knee_f_from_base(self):
         p = run("overhead", "--dry-run", "--variant", "3class", "--session", "k3",
-                "--results", self.res)
+                "--data", self.res)
         self.assertIn("knee2:3class:hinted:r0", p.stdout)
         self.assertNotIn("knee1:3class", p.stdout)
         p = run("overhead", "--fake", "--variant", "3class", "--session", "k3",
-                "--results", self.res, ok=False)
+                "--data", self.res, ok=False)
         self.assertIn("needs variant base's stage-1 F", p.stdout)
 
     def test_write_calibration_keeps_manual_iters(self):
@@ -237,18 +239,18 @@ class FakeRunTest(unittest.TestCase):
         cal = os.path.join(self.res, "cal.json")
         with open(cal, "w") as f:
             json.dump({"iters_per_us": 1.0, "iters_per_us_manual": 300.0}, f)
-        d = os.path.join(self.res, "cal-iters", "c")
+        d = os.path.join(self.res, "c", "cal-iters")
         os.makedirs(d)
         with open(os.path.join(d, "iters.out"), "w") as f:
             f.write("100 us: 33000 iterations\n")
-        hd = os.path.join(self.res, "cal-handler", "c")
+        hd = os.path.join(self.res, "c", "cal-handler")
         os.makedirs(hd)
         R.append_csv(os.path.join(hd, "cells.csv"), [{"cell": "levels:base:fifo:r0", "attempt": 1,
                                                       "status": "ok"}])
         R.append_csv(os.path.join(hd, "segments.csv"), [
             {"cell": "levels:base:fifo:r0", "attempt": 1, "group": "kind:s5", "part": "mean",
              "svc": "6.0"}])
-        p = run("--write-calibration", "c", "--results", self.res, "--calibration", cal)
+        p = run("--write-calibration", "c", "--data", self.res, "--calibration", cal)
         with open(cal) as f:
             got = json.load(f)
         self.assertEqual(got["iters_per_us"], 300.0)
@@ -265,7 +267,7 @@ class FakeRunTest(unittest.TestCase):
                          "cell": R.cell_id("search", "base", "fifo", rep), "attempt": 1,
                          "status": "ok", "value": v})
         R.append_csv(os.path.join(d, "cells.csv"), rows, R.CELL_FIELDS)
-        p = run("duration", "--fake", "--session", "x", "--results", self.res, "--configs",
+        p = run("duration", "--fake", "--session", "x", "--data", self.res, "--configs",
                 "fifo", "--phases", "search")
         self.assertIn("extra repeats", p.stdout)
         ok = R.ok_cells(d)

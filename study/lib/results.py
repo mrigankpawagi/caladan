@@ -1,6 +1,19 @@
-"""The session's result files and how run.py and analyze.py share them.
+"""The session's data files and how run.py and analyze.py share them.
 
-results/<workload>/<session>/
+Everything measured goes under the data directory (study/data by default,
+gitignored; published as a release, never committed):
+
+data/calibration-<hardware>.json   the hardware's calibration (defines rho)
+data/calibration-<hardware>/<cal-workload>/   the calibration runs
+data/<session>/
+  session.json                 the session's hardware (one per session) and
+                               every node pair seen (hostnames, NIC firmware)
+  calibration-<hardware>.json  copy of the calibration the session ran with
+  setup/<pair>-<server>-<client>/   per new node pair: cal-handler, smoke
+  pickbench/<pair>-<server host>.csv
+  logs/                        run_all.sh's per-step logs
+  <workload>/                  one workload's data:
+
   summary.csv    one row per level and group (all, class:<c>, kind:<k>);
                  failed levels get an "all" row with failed=1, never dropped
   segments.csv   the per-request time split per level and kind (mean, tail99)
@@ -11,7 +24,12 @@ results/<workload>/<session>/
                  configuration in one repeat (a search, a sweep, the overload
                  levels, a knee stage); status ok or error, and its result
   meta.json      code commit, nodes, calibration, plans and seeds, clocks
-  raw/<cell>/a<attempt>/<step>-<level>.out   the client's kept output lines
+  raw/<cell>/a<attempt>/<step>-<level>.out   the client's kept output lines;
+                 iok-<node>-<n>.log, server-<n>.log: the IOKernel's and
+                 server's logs (before each restart and at the end)
+
+Every row of summary/segments/waits/counters and every cells.csv row
+carries hardware, pair, server_host, client_host and code_sha.
 
 Two run.py processes (two node pairs) may write one session at once, on
 different variants: every write (and every read run.py steers by) holds an
@@ -34,7 +52,8 @@ import os
 import threading
 
 BASE_FIELDS = ["session", "workload", "variant", "config", "repeat", "phase", "cell",
-               "attempt", "step", "try", "rho", "load_rps", "restarted", "sched_stats"]
+               "attempt", "step", "try", "rho", "load_rps", "restarted", "sched_stats",
+               "hardware", "pair", "server_host", "client_host", "code_sha"]
 SUMMARY_FIELDS = BASE_FIELDS + [
     "group", "sent_rps", "resp_rps", "dropped", "sent_n", "answered_n", "adherence",
     "p0", "p50", "p90", "p99", "p999", "p9999", "max", "deadline_met", "mean",
@@ -42,7 +61,8 @@ SUMMARY_FIELDS = BASE_FIELDS + [
     "error"]
 CELL_FIELDS = ["session", "workload", "variant", "config", "repeat", "phase", "cell",
                "attempt", "status", "value", "censor", "binding", "levels", "started",
-               "finished", "error", "pair"]
+               "finished", "error", "pair", "hardware", "server_host", "client_host",
+               "code_sha", "clock"]
 
 # ---- locking: two run.py processes on one session ------------------------
 

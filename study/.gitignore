@@ -1,9 +1,13 @@
 nodes.json
 __pycache__/
-results/*/*/raw/
-results/*/smoke-*/
+# every measured byte: run_all.sh writes data/<session>/ and
+# data/calibration-<hardware>.json; published as a release, never committed
+data/
 pickbench/pickbench
 pickbench/pickbench-options
+# the old layout (results/<workload>/<session>/; ./run.py --migrate results)
+results/*/*/raw/
+results/*/smoke-*/
 results/*/*/.lock
 results/*/*/.variant-*.lock
 calibration-*.json

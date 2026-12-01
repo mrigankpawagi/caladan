@@ -10,9 +10,18 @@
   ./run.py class --dry-run                          # print every remote command (simulated nodes)
   ./run.py class --fake --session t                 # the whole flow on simulated nodes
   ./run.py --calibrate-iters --session cal          # loadgen --calibrate on the server
-  ./run.py --write-calibration cal                  # calibration.json from the cal-* sessions
+  ./run.py --write-calibration cal                  # data/calibration-<hw>.json from data/cal/cal-*
   ./run.py --plan                                   # DESIGN.md 10's priority items and windows
   ./run.py --priority 4,5,6 --session main --pair B # those items' variants in order (resumable)
+  ./run.py --pair-info --session main --pair A      # hostnames, NIC firmware (checked), CPU
+  ./run.py --pickbench --session main --pair A      # pickbench on the pair's server
+  ./run.py --migrate results                        # old results/<W>/<S>/ -> data/<S>/<W>/
+
+run_all.sh drives all of these for a whole session (README.md, Reproduce).
+Every mode takes --hardware NAME (hardware/<NAME>.json: IOKernel arguments,
+clock pinning, NIC firmware minimum, core limits, calibration file; required
+on real nodes, default xl170 on simulated ones) and --data DIR (default
+study/data, gitignored: every measured byte goes there).
 
 Two pairs: nodes.json "pairs" {"A": {...}, "B": {...}}, chosen by --pair; two
 processes may write one session (lib/results.py locks files and meta.json,
@@ -51,13 +60,17 @@ Code under test: HEAD of this checkout, which must be clean in the code
 directories and pushed. Both nodes build it with CONFIG_THREAD_HINTS=y and
 CONFIG_SCHED_TRACE=y (and the server a stock build in repo_stock); a build is
 keyed by the code directories' tree hashes, so commits to study/ alone do not
-rebuild. Results: results/<workload>/<session>/ (lib/results.py).
+rebuild. Data: data/<session>/<workload>/ (lib/results.py); the hardware's
+calibration is data/calibration-<hardware>.json (from the session
+data/calibration-<hardware>/), copied into data/<session>/ at every run.
+Every row and cell records hardware, pair, node hostnames and commit.
 """
 
 import argparse
 import json
 import os
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -164,10 +177,92 @@ def ensure_builds(cfg, nodes, sha, key, need_stock):
     parallel(one, [j for j in jobs if j[2] == "stock"])
 
 
+def load_hardware(name):
+    """hardware/<name>.json: the per-hardware settings (README.md)."""
+    p = os.path.join(HERE, "hardware", "%s.json" % name)
+    if not os.path.exists(p):
+        have = sorted(f[:-5] for f in os.listdir(os.path.join(HERE, "hardware")) if f.endswith(".json"))
+        sys.exit("--hardware %s: no hardware/%s.json (have: %s)" % (name, name, ", ".join(have)))
+    with open(p) as f:
+        hw = json.load(f)
+    hw.setdefault("name", name)
+    return hw
+
+
+def apply_hardware(cfg, hw):
+    """The profile's IOKernel arguments and clock command replace nodes.json's
+    (a differing nodes.json value is reported and ignored)."""
+    cfg = dict(cfg)
+    for role in ("server", "client"):
+        if role in cfg and "iokernel_args" in cfg[role]:
+            if cfg[role]["iokernel_args"] != hw["iokernel_args"]:
+                log("WARNING: nodes.json %s iokernel_args %r ignored: hardware %s uses %r" % (
+                    role, cfg[role]["iokernel_args"], hw["name"], hw["iokernel_args"]))
+            cfg[role] = {k: v for k, v in cfg[role].items() if k != "iokernel_args"}
+    if cfg.get("iokernel_args") not in (None, hw["iokernel_args"]):
+        log("WARNING: nodes.json iokernel_args %r ignored: hardware %s uses %r" % (
+            cfg["iokernel_args"], hw["name"], hw["iokernel_args"]))
+    cfg["iokernel_args"] = hw["iokernel_args"]
+    if cfg.get("clock_cmd") and cfg["clock_cmd"] != hw["clock"]["cmd"]:
+        log("WARNING: nodes.json clock_cmd ignored: hardware %s pins the clock by %s" % (
+            hw["name"], hw["clock"]["method"]))
+    cfg["clock_cmd"] = hw["clock"]["cmd"]
+    return cfg
+
+
+def check_spec_fits(spec, hw):
+    if spec["server_kthreads"] > hw["max_server_kthreads"]:
+        raise HarnessError("%s/%s needs %d server kthreads; hardware %s has at most %d" % (
+            spec["id"], spec["variant"], spec["server_kthreads"], hw["name"],
+            hw["max_server_kthreads"]))
+
+
+def fw_tuple(v):
+    return tuple(int(x) for x in re.findall(r"\d+", v or "")[:2])
+
+
+def pair_info(cfg, nodes, hw):
+    """Each node's hostname, NIC driver and firmware, CPU model and count.
+    Checks the firmware against the hardware's minimum."""
+    def one(role):
+        node = nodes.server if role == "server" else nodes.client
+        pci, ip = node_cfg(cfg, role, "nic_pci", ""), cfg[role]["ip"]
+        out = node.run(
+            "dev=$(ls /sys/bus/pci/devices/%s/net 2>/dev/null | head -1); "
+            "[ -n \"$dev\" ] || dev=$(ip -o -4 addr | awk '$4 ~ /^%s\\//{print $2}' | head -1); "
+            "echo \"dev=$dev\"; ethtool -i \"$dev\" 2>/dev/null | grep -E '^(driver|firmware-version):'; "
+            "echo \"host=$(hostname)\"; echo \"cpu=$(lscpu | sed -n 's/^Model name: *//p')\"; "
+            "echo \"nproc=$(nproc)\"" % (pci, ip.replace(".", "\\.")), timeout=60, check=False)
+        info = {"ssh": node.ssh, "ip": ip, "nic_pci": pci}
+        for line in out.splitlines():
+            k, _, v = line.partition("=") if "=" in line.split(":")[0] else line.partition(":")
+            k = k.strip()
+            if k in ("dev", "host", "cpu", "nproc", "driver", "firmware-version"):
+                info[{"firmware-version": "firmware", "dev": "nic_dev"}.get(k, k)] = v.strip()
+        return role, info
+    info = dict(parallel(one, ["server", "client"]))
+    problems = []
+    fmin = hw["nic"].get("firmware_min")
+    for role, i in sorted(info.items()):
+        if not i.get("host"):
+            problems.append("%s: no hostname (ssh %s failed?)" % (role, i["ssh"]))
+        if fmin and i.get("firmware"):
+            if fw_tuple(i["firmware"]) < fw_tuple(fmin):
+                problems.append("%s %s: NIC firmware %s < %s (%s): replace the node" % (
+                    role, i.get("host"), i["firmware"], fmin, hw["nic"].get("why", "")))
+        elif fmin:
+            log("WARNING: %s %s: NIC firmware not readable (ethtool -i); check >= %s by hand" % (
+                role, i.get("host"), fmin))
+        if hw.get("cpu_match") and i.get("cpu") and hw["cpu_match"] not in i["cpu"]:
+            log("WARNING: %s %s: CPU %r is not hardware %s's (%s)" % (
+                role, i.get("host"), i["cpu"], hw["name"], hw["cpu_match"]))
+    return info, problems
+
+
 def pin_clock(node, cfg):
-    """Fixed CPU clock: performance governor, turbo/boost off (Intel
-    intel_pstate/no_turbo or the generic cpufreq/boost). Returns what it reads
-    back. nodes.json "clock_cmd" replaces the commands."""
+    """Fixed CPU clock: performance governor, turbo/boost off (the hardware
+    profile's command: Intel intel_pstate/no_turbo, AMD cpufreq/boost).
+    Returns what it reads back."""
     cmd = cfg.get("clock_cmd") or (
         "for c in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do "
         "echo performance | sudo tee $c > /dev/null; done; "
@@ -231,13 +326,20 @@ class Session:
     def __init__(self, args, cfg, nodes, cal, workload, sha, key, out_root):
         self.args, self.cfg, self.nodes, self.cal = args, cfg, nodes, cal
         self.workload, self.sha, self.key = workload, sha, key
-        self.dir = os.path.join(out_root, workload, args.session)
+        self.dir = os.path.join(out_root, args.session, workload)
         os.makedirs(self.dir, exist_ok=True)
         self.meta = {}
         self.server_up = None   # (config, spec id) the running server was started with
         self.stats_on = False   # the running server has runtime_sched_stats 1
         self.levels_run = 0
+        self.unfinished = 0     # cells whose last attempt ended in an error
         self.run_id = None
+        self.raw_dir = None     # the running cell attempt's raw/ directory
+        # recorded with every row and cell
+        hosts = getattr(args, "hosts", {}) or {}
+        self.ident = {"hardware": args.hardware, "pair": args.pair or "",
+                      "server_host": hosts.get("server", ""), "client_host": hosts.get("client", ""),
+                      "code_sha": sha}
 
         def init(m):
             m.setdefault("session", args.session)
@@ -281,6 +383,8 @@ class Session:
         overdue and promoted picks), for the fixed sweeps and overload levels
         only: its per-pick bookkeeping would distort searches and knees."""
         cfg, nodes = self.cfg, self.nodes
+        if self.server_up is not None:
+            self.save_logs()
         self.kill()
         stats = stats and S.build_of(config) != "stock"
         repo = cfg["repo_stock"] if S.build_of(config) == "stock" else cfg["repo"]
@@ -315,6 +419,31 @@ class Session:
             self.client_run(spec, S.rho_to_rps(spec, self.cal, S.WARMUP_RHO) if "rps" not in spec
                             else min(spec["rps"]) // 2, S.WARMUP_S, 0)
 
+    def save_logs(self):
+        """Copies the IOKernel logs (both nodes) and the server's log of the
+        running cell attempt into its raw/ directory (each start of the
+        server truncates them, so this runs before a restart and at the end
+        of the attempt). The files number on: iok-server-1.log, ..."""
+        if self.args.dry_run or not self.raw_dir:
+            return
+        for node in self.nodes.distinct():
+            for path, tag in ((IOK_LOG, "iok"), (SERVER_LOG, "server")):
+                if tag == "server" and node is not self.nodes.server:
+                    continue
+                try:
+                    text = node.run("tail -c 200000 %s 2>/dev/null" % path, timeout=60, check=False)
+                except (RemoteError, subprocess.TimeoutExpired):
+                    continue
+                if not text:
+                    continue
+                os.makedirs(self.raw_dir, exist_ok=True)
+                base = "%s-%s" % (tag, node.name) if tag == "iok" else tag
+                n = 1
+                while os.path.exists(os.path.join(self.raw_dir, "%s-%d.log" % (base, n))):
+                    n += 1
+                with open(os.path.join(self.raw_dir, "%s-%d.log" % (base, n)), "w") as f:
+                    f.write(text)
+
     def client_kthreads(self, spec):
         return spec.get("client_kthreads") or self.cal.get("client_kthreads") or \
             self.cfg.get("client_kthreads", 8)
@@ -345,8 +474,7 @@ class Session:
         weights = self.skew_weights(spec) if spec.get("skew") and ctx["phase"] != "probe" else None
         out = self.client_run(spec, rps, measure_s, ramp_s, weights)
         self.levels_run += 1
-        raw = os.path.join(self.dir, "raw", ctx["cell"].replace(":", "_").replace("#", "_"),
-                           "a%d" % ctx["attempt"])
+        raw = self.raw_dir = self.raw_of(ctx)
         if not self.args.dry_run:
             os.makedirs(raw, exist_ok=True)
             with open(os.path.join(raw, "%02d-%d-t%d.out" % (step, rps, try_no)), "w") as f:
@@ -359,6 +487,7 @@ class Session:
                 "phase": ctx["phase"], "cell": ctx["cell"], "attempt": ctx["attempt"],
                 "step": step, "try": try_no, "rho": "%.4f" % rho if rho is not None else "",
                 "load_rps": rps, "restarted": int(restarted), "sched_stats": int(self.stats_on)}
+        base.update(self.ident)
         rows = []
         for r in lv["rows"]:
             row = dict(base, **{k: r.get(k) for k in parse.ROW_FIELDS + ["mean", "sent_n",
@@ -396,6 +525,10 @@ class Session:
                 " collapse" if ev["collapse"] else "")))
         ev["lv"] = lv
         return ev
+
+    def raw_of(self, ctx):
+        return os.path.join(self.dir, "raw", ctx["cell"].replace(":", "_").replace("#", "_"),
+                            "a%d" % ctx["attempt"])
 
     # -- phases --
     def run_search(self, ctx):
@@ -470,7 +603,7 @@ class Session:
         if b is None:
             if self.args.fake or self.args.dry_run or self.args.smoke:
                 return 70.0
-            raise HarnessError("calibration.json has no stock_light_p99_us: run the cal-stock "
+            raise HarnessError("the calibration file has no stock_light_p99_us: run the cal-stock "
                                "calibration first (DESIGN.md 3, 8.3)")
         return b
 
@@ -564,12 +697,14 @@ class Session:
               "probe": self.run_probe, "smoke": self.run_search}[ctx["phase"]]
         for retry in range(2):
             ctx["attempt"] = R.next_attempt(self.dir, ctx["cell"]) if not self.args.dry_run else 1
+            self.raw_dir = self.raw_of(ctx)
             started = time.strftime("%Y-%m-%dT%H:%M:%S")
             log("%s (attempt %d)" % (ctx["cell"], ctx["attempt"]))
             row = {"session": self.args.session, "workload": self.workload,
                    "variant": ctx["spec"]["variant"], "config": ctx["config"],
                    "repeat": ctx["repeat"], "phase": ctx["phase"], "cell": ctx["cell"],
-                   "attempt": ctx["attempt"], "started": started, "pair": self.args.pair or ""}
+                   "attempt": ctx["attempt"], "started": started}
+            row.update(self.ident)
             fatal = False
             try:
                 res = fn(ctx)
@@ -581,6 +716,7 @@ class Session:
                 fatal = isinstance(e, FatalCellError)
             finally:
                 try:
+                    self.save_logs()
                     self.kill()
                 except (RemoteError, subprocess.TimeoutExpired):
                     pass
@@ -592,7 +728,9 @@ class Session:
             if not self.args.dry_run:
                 R.append_csv(os.path.join(self.dir, "cells.csv"), [row], R.CELL_FIELDS)
             if row["status"] == "ok" or fatal:
-                return row
+                break
+        if row["status"] != "ok":
+            self.unfinished += 1
         return row
 
 
@@ -723,23 +861,59 @@ def calibrate_iters(sess):
     log(out.strip())
 
 
+def needed_client_rps(cal):
+    """The highest rate the priority items ask of the client: rho 1.3 (the
+    overload grid's top) on the search/sweep/overload variants, and 1.2 x
+    the expected knee on the knee variants (DESIGN.md 8.3 step 4)."""
+    need = 0.0
+    for it in sorted(PRIORITY):
+        for w, v in PRIORITY[it]:
+            sp = S.load_workload(w, v)
+            if "knee" in sp["phases"]:
+                k = sp.get("knee", {}).get("expected_per_core_rps", 650000)
+                need = max(need, 1.2 * k * sp["server_kthreads"])
+            else:
+                top = max(S.OVERLOAD_GRID) if "overload" in sp["phases"] else 1.0
+                need = max(need, S.rho_to_rps(sp, cal, top))
+    return need
+
+
+def choose_client_kthreads(cal):
+    """The fewest client kthreads whose calibration run sent >= 97% of the
+    offered rate at the lowest tested rate >= the highest rate needed (or
+    the highest tested rate). None if no count reaches it."""
+    reach = cal.get("client_reach") or {}
+    if not reach:
+        return None, "no client_reach"
+    need = needed_client_rps(cal)
+    for k in sorted(reach, key=int):
+        rates = sorted(reach[k], key=float)
+        at = next((r for r in rates if float(r) >= need), rates[-1])
+        if reach[k][at] >= S.CLIENT_LIMIT_FRAC:
+            return int(k), "highest rate needed %.0f rps; %s kthreads sent %.1f%% of %s rps" % (
+                need, k, 100 * reach[k][at], at)
+    return None, "no client kthread count sends %.0f%% of %.0f rps" % (100 * S.CLIENT_LIMIT_FRAC, need)
+
+
 def write_calibration(session, out_root, path=None):
-    """calibration.json from the calibration sessions: iterations per us
+    """The calibration file (data/calibration-<hardware>.json) from the
+    calibration sessions: iterations per us
     (cal-iters), handler time per service time (cal-handler: Segments svc
     means), stock's light-load p99 (cal-stock: the median over repeats of
-    the all row's p99) and the client's reach per kthread count (cal-client).
+    the all row's p99) and the client's reach per kthread count (cal-client),
+    from <out_root>/<session>/cal-*/. client_kthreads is set from the reach
+    (choose_client_kthreads) unless set already.
 
-    A manual iterations-per-us value is kept: if calibration.json has
+    A manual iterations-per-us value is kept: if the file has
     "iters_per_us_manual", iters_per_us is set to it and the measured value
     only goes to the notes. Warns if a service time's handler time differs
     from it by more than 10% (iters_per_us and cal-handler disagree: the
     requests' work is not the service time the workloads name)."""
     import re
     import statistics
-    path = path or os.path.join(HERE, "calibration.json")
     cal = json.load(open(path)) if os.path.exists(path) else {}
     notes = cal.setdefault("notes", {})
-    d = os.path.join(out_root, "cal-iters", session, "iters.out")
+    d = os.path.join(out_root, session, "cal-iters", "iters.out")
     if os.path.exists(d):
         its = [int(m) for m in re.findall(r"(\d+) iterations", open(d).read())]
         if its:
@@ -752,7 +926,7 @@ def write_calibration(session, out_root, path=None):
                 cal["iters_per_us"] = measured
     if cal.get("iters_per_us_manual"):
         cal["iters_per_us"] = cal["iters_per_us_manual"]
-    d = os.path.join(out_root, "cal-handler", session)
+    d = os.path.join(out_root, session, "cal-handler")
     segs = R.valid_rows(d, "segments.csv")
     if segs:
         spec = json.load(open(os.path.join(HERE, "workloads", "cal-handler.json")))
@@ -763,14 +937,14 @@ def write_calibration(session, out_root, path=None):
             if xs:
                 hu[str(s)] = round(statistics.median(xs), 3)
         notes["handler_us"] = "mean handler time per service time at light load, session %s" % session
-    d = os.path.join(out_root, "cal-stock", session)
+    d = os.path.join(out_root, session, "cal-stock")
     rows = [r for r in R.valid_rows(d, "summary.csv") if r["group"] == "all"]
     if rows:
         cal["stock_light_p99_us"] = statistics.median(rules.fnum(r["p99"]) for r in rows)
         notes["stock_light_p99_us"] = "stock, overhead traffic at light load, session %s" % session
     reach = {}
     for v in ("c2", "c4", "c6", "c8"):
-        rows = [r for r in R.valid_rows(os.path.join(out_root, "cal-client", session), "summary.csv")
+        rows = [r for r in R.valid_rows(os.path.join(out_root, session, "cal-client"), "summary.csv")
                 if r["group"] == "all" and r["variant"] == v]
         if rows:
             reach[v[1:]] = {r["load_rps"]: round(rules.fnum(r["sent_rps"]) / float(r["load_rps"]), 4)
@@ -784,6 +958,14 @@ def write_calibration(session, out_root, path=None):
     if reach:
         cal["client_reach"] = reach
         notes["client_reach"] = "sent / offered per client kthread count and rate, session %s" % session
+        if not cal.get("client_kthreads") and cal.get("handler_us"):
+            k, why = choose_client_kthreads(cal)
+            if k:
+                cal["client_kthreads"] = k
+                notes["client_kthreads"] = "chosen by run.py: " + why
+            else:
+                log("WARNING: client_kthreads not set: " + why)
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     with open(path, "w") as f:
         json.dump(cal, f, indent=1, sort_keys=True)
         f.write("\n")
@@ -920,6 +1102,129 @@ FAKE_NODES = {"server": {"ssh": "fake-server", "ip": "10.10.1.1", "nic_pci": "00
               "client_kthreads": 8, "cargo_env": ""}
 
 
+def session_root(data, session):
+    """data/<first component of the session>: a setup session
+    ('main/setup/A-...') belongs to its session's directory."""
+    return os.path.join(data, session.split("/")[0])
+
+
+def record_session(args, hw, info=None):
+    """data/<session>/session.json: the session's hardware (a session is one
+    hardware; another is refused) and each node pair seen, by hostnames."""
+    root = session_root(args.data, args.session)
+    os.makedirs(root, exist_ok=True)
+    path = os.path.join(root, "session.json")
+    with R.locked(root):
+        cur = json.load(open(path)) if os.path.exists(path) else {}
+        if cur.get("hardware") and cur["hardware"] != hw["name"]:
+            sys.exit("session %s is on hardware %s (data/%s/session.json): use another session "
+                     "name for %s" % (os.path.basename(root), cur["hardware"],
+                                      os.path.basename(root), hw["name"]))
+        cur.setdefault("session", os.path.basename(root))
+        cur["hardware"] = hw["name"]
+        cur["hardware_profile"] = hw
+        if info:
+            key = "%s|%s|%s" % (args.pair or "-", info["server"].get("host", ""),
+                                info["client"].get("host", ""))
+            ent = cur.setdefault("pairs", {}).setdefault(key, {"first_seen": time.strftime(
+                "%Y-%m-%dT%H:%M:%S")})
+            ent.update(pair=args.pair or "", nodes=info, last_seen=time.strftime("%Y-%m-%dT%H:%M:%S"))
+        tmp = path + ".tmp.%d" % os.getpid()
+        with open(tmp, "w") as f:
+            json.dump(cur, f, indent=1, sort_keys=True)
+            f.write("\n")
+        os.replace(tmp, path)
+
+
+def copy_calibration(args, cal_path):
+    """The calibration a session runs with, copied into data/<session>/
+    (the data release then needs nothing else)."""
+    if not os.path.exists(cal_path):
+        return
+    root = session_root(args.data, args.session)
+    dst = os.path.join(root, os.path.basename(cal_path))
+    if os.path.abspath(dst) == os.path.abspath(cal_path):
+        return
+    os.makedirs(root, exist_ok=True)
+    with open(cal_path) as f:
+        text = f.read()
+    if not os.path.exists(dst) or open(dst).read() != text:
+        with open(dst, "w") as f:
+            f.write(text)
+
+
+def migrate(old, data):
+    """Moves the old layout results/<workload>/<session>/ to
+    data/<session>/<workload>/ (the tables and figures there are
+    regenerated by make_figures.sh)."""
+    moved = 0
+    for w in sorted(os.listdir(old)):
+        wd = os.path.join(old, w)
+        if not os.path.isdir(wd) or w == "plots":
+            continue
+        for sess in sorted(os.listdir(wd)):
+            src = os.path.join(wd, sess)
+            if not os.path.isdir(src) or not any(os.path.exists(os.path.join(src, f)) for f in (
+                    "cells.csv", "summary.csv", "meta.json", "iters.out")):
+                continue
+            dst = os.path.join(data, sess, w)
+            if os.path.exists(dst):
+                sys.exit("--migrate: %s exists; not overwriting" % dst)
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            shutil.move(src, dst)
+            log("moved %s -> %s" % (src, dst))
+            moved += 1
+    log("migrated %d session directories into %s" % (moved, data))
+
+
+def fake_pickbench_csv():
+    lines = ["config,classes,keys,overdue,depth,case,median_cycles,p99_cycles"]
+    for c, base in (("fifo", 10), ("prio", 24), ("prio_edf", 27), ("hinted", 30), ("edf", 26),
+                    ("prio+cap", 33), ("hinted+cap", 36), ("hinted+promote", 37)):
+        for cl in (1, 2, 3):
+            for keys in ("equal", "distinct"):
+                for case in ("warm", "cold"):
+                    for d in (2, 4, 8, 16, 32):
+                        m = base + 3 * d + (4 if case == "cold" else 0)
+                        lines.append("%s,%d,%s,none,%d,%s,%d,%d" % (c, cl, keys, d, case, m, 2 * m))
+    return "\n".join(lines) + "\n"
+
+
+def run_pickbench(args, cfg, nodes, sha, key):
+    """Pickbench (DESIGN.md 8.4) on the pair's server, clock pinned, with the
+    +cap/+promote options: data/<session>/pickbench/<pair>-<host>.csv.
+    Skipped if that file exists."""
+    host = args.hosts.get("server") or "server"
+    d = os.path.join(session_root(args.data, args.session), "pickbench")
+    out = os.path.join(d, "%s-%s.csv" % (args.pair or "-", host))
+    if os.path.exists(out):
+        log("pickbench: %s exists" % out)
+        return
+    ensure_builds(cfg, nodes, sha, key, False)
+    nodes.server.run(KILL, timeout=60, check=False)
+    clock = pin_clock(nodes.server, cfg)
+    log("pickbench on %s (pair %s)" % (host, args.pair))
+    if args.fake:
+        text, err = fake_pickbench_csv(), "fake"
+    else:
+        text = nodes.server.run(
+            "cd %s/study/pickbench && make -s clean && make -s options > /tmp/study_pickbench_make.log "
+            "2>&1 && taskset -c 2 ./pickbench 2> /tmp/study_pickbench.err" % cfg["repo"], timeout=7200)
+        err = nodes.server.run("cat /tmp/study_pickbench.err", check=False)
+    if not text.startswith("config,"):
+        sys.exit("pickbench on %s: unexpected output:\n%s" % (host, text[:500]))
+    os.makedirs(d, exist_ok=True)
+    with open(out + ".tmp", "w") as f:
+        f.write(text)
+    with open(os.path.join(d, "%s-%s.meta.json" % (args.pair or "-", host)), "w") as f:
+        json.dump({"host": host, "pair": args.pair, "hardware": args.hardware, "code_sha": sha,
+                   "clock": clock, "stderr": err, "finished": time.strftime("%Y-%m-%dT%H:%M:%S")},
+                  f, indent=1, sort_keys=True)
+        f.write("\n")
+    os.replace(out + ".tmp", out)
+    log("pickbench: %s (%d rows)" % (out, text.count("\n") - 1))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -941,33 +1246,57 @@ def main():
     ap.add_argument("--fake-client-limited", type=float, default=0.0)
     ap.add_argument("--fake-stop-after", type=int, default=0, help=argparse.SUPPRESS)
     ap.add_argument("--fake-tap", action="store_true", help=argparse.SUPPRESS)
+    ap.add_argument("--fake-firmware", default="14.32.1020", help=argparse.SUPPRESS)
     ap.add_argument("--nodes", default=os.path.join(HERE, "nodes.json"))
-    ap.add_argument("--calibration", default=os.path.join(HERE, "calibration.json"))
-    ap.add_argument("--results", default=os.path.join(HERE, "results"))
+    ap.add_argument("--hardware", help="hardware profile: hardware/<NAME>.json (xl170, c6525); "
+                    "required on real nodes")
+    ap.add_argument("--data", default=os.environ.get("STUDY_DATA") or os.path.join(HERE, "data"),
+                    help="the data directory (default study/data; gitignored)")
+    ap.add_argument("--calibration", help="default: <data>/calibration-<hardware>.json")
     ap.add_argument("--calibrate-iters", action="store_true")
     ap.add_argument("--write-calibration", metavar="SESSION")
     ap.add_argument("--pair", help="the node pair: an entry of nodes.json's \"pairs\" "
                     "(merged over its top-level keys); recorded with every run and cell")
     ap.add_argument("--priority", metavar="ITEMS",
                     help="run DESIGN.md 10's priority items in order (e.g. 1 or 4,5,6), "
-                    "skipping finished cells and variants another pair is running")
+                    "skipping finished cells and variants another pair is running; exit 3 if "
+                    "work is left in error, 5 if only variants another pair held were skipped")
     ap.add_argument("--plan", action="store_true",
                     help="print the priority items and the window plan, then exit")
+    ap.add_argument("--pair-info", action="store_true",
+                    help="print the pair's hostnames, NIC firmware and CPU as JSON (exit 4 if a "
+                    "NIC's firmware is below the hardware's minimum)")
+    ap.add_argument("--pickbench", action="store_true", help="pickbench on the pair's server")
+    ap.add_argument("--migrate", metavar="OLD_RESULTS",
+                    help="move OLD_RESULTS/<workload>/<session>/ to <data>/<session>/<workload>/")
     args = ap.parse_args()
 
     if args.plan:
         print(plan_text())
         return
+    if args.migrate:
+        migrate(args.migrate, args.data)
+        return
+    simulated = args.fake or args.dry_run
+    if not args.hardware:
+        if not simulated and not args.write_calibration:
+            ap.error("--hardware is required on real nodes (%s)" % ", ".join(sorted(
+                f[:-5] for f in os.listdir(os.path.join(HERE, "hardware")) if f.endswith(".json"))))
+        args.hardware = "xl170"
+    hw = load_hardware(args.hardware)
+    args.calibration = args.calibration or os.path.join(args.data, hw["calibration"])
 
     if args.write_calibration:
-        write_calibration(args.write_calibration, args.results, args.calibration)
+        write_calibration(args.write_calibration, args.data, args.calibration)
         return
-    if not args.workload and not args.calibrate_iters and not args.priority:
-        ap.error("a workload (or --priority) is required")
-    if args.workload and args.priority:
-        ap.error("give a workload or --priority, not both")
+    modes = [m for m in ("calibrate_iters", "priority", "pair_info", "pickbench") if getattr(args, m)]
+    if not args.workload and not modes:
+        ap.error("a workload (or --priority, --calibrate-iters, --pair-info, --pickbench) is required")
+    if (args.workload and modes) or len(modes) > 1:
+        ap.error("give one of: a workload, --priority, --calibrate-iters, --pair-info, --pickbench")
+    if (args.pickbench or args.pair_info) and not args.session:
+        ap.error("--pickbench and --pair-info need --session")
     args.session = args.session or (("smoke-" if args.smoke else "") + time.strftime("%Y%m%d-%H%M%S"))
-    simulated = args.fake or args.dry_run
     cal = json.load(open(args.calibration)) if os.path.exists(args.calibration) else {}
     if simulated:
         cal = dict({"fakework": "sqrt", "iters_per_us": 319.0, "stock_light_p99_us": 7.0,
@@ -976,23 +1305,48 @@ def main():
         from lib.fake import FakeNode, FakeWorld
         world = FakeWorld(seed=1,
                           faults=args.fake_faults, client_limited=args.fake_client_limited,
-                          stop_after=args.fake_stop_after, tap=args.fake_tap)
-        cfg = FAKE_NODES
+                          stop_after=args.fake_stop_after, tap=args.fake_tap,
+                          host_prefix="fake-%s" % (args.pair or "A").lower(),
+                          firmware=args.fake_firmware)
+        cfg = apply_hardware(FAKE_NODES, hw)
         nodes = Nodes(FakeNode("server", world, echo=args.dry_run),
                       FakeNode("client", world, echo=args.dry_run))
         sha, key = code_version(check=False)
     else:
-        if not cal.get("iters_per_us") and not args.calibrate_iters:
-            sys.exit("calibration.json has no iters_per_us: run --calibrate-iters and "
-                     "--write-calibration first")
-        cfg = pair_cfg(json.load(open(args.nodes)), args)
+        if not cal.get("iters_per_us") and not args.calibrate_iters and not args.pair_info:
+            sys.exit("%s has no iters_per_us: run --calibrate-iters and --write-calibration "
+                     "first (run_all.sh does)" % args.calibration)
+        cfg = apply_hardware(pair_cfg(json.load(open(args.nodes)), args), hw)
         nodes = Nodes(Node("server", cfg["server"]["ssh"]), Node("client", cfg["client"]["ssh"]))
-        sha, key = code_version(check=True)
-    out_root = tempfile.mkdtemp(prefix="study-dry-") if args.dry_run else args.results
+        sha, key = code_version(check=not args.pair_info)
+    info, problems = pair_info(cfg, nodes, hw)
+    args.hosts = {r: info[r].get("host", "") for r in info}
+    if args.pair_info:
+        print("PAIRINFO " + json.dumps({"pair": args.pair, "hardware": hw["name"], "code_sha": sha,
+                                        "code_key": key, "nodes": info, "problems": problems},
+                                       sort_keys=True))
+        if not args.dry_run:
+            record_session(args, hw, info)
+        for p in problems:
+            log("ERROR: " + p)
+        sys.exit(4 if problems else 0)
+    if problems:
+        sys.exit("pair %s: %s" % (args.pair, "; ".join(problems)))
+    out_root = tempfile.mkdtemp(prefix="study-dry-") if args.dry_run else args.data
+    args.hw = hw
+    if not args.dry_run:
+        record_session(args, hw, info)
+        copy_calibration(args, args.calibration)
+
+    if args.pickbench:
+        run_pickbench(args, cfg, nodes, sha, key)
+        return
 
     if args.calibrate_iters:
         sess = Session(args, cfg, nodes, cal, "cal-iters", sha, key, out_root)
         ensure_builds(cfg, nodes, sha, key, False)
+        nodes.server.run(KILL, timeout=60, check=False)
+        pin_clock(nodes.server, cfg)
         nodes.server.put(runtime_config(cfg, "server", 1), "/tmp/study_server.config")
         nodes.server.bg("cd %s && exec sudo ./iokerneld %s nicpci %s" % (
             cfg["repo"], node_cfg(cfg, "server", "iokernel_args", "ias"),
@@ -1007,39 +1361,56 @@ def main():
         for it in items:
             if it not in PRIORITY:
                 ap.error("--priority: items are %s" % ", ".join(map(str, sorted(PRIORITY))))
-        busy = []
+        busy, bad = [], []
         for it in items:
             log("priority item %d: %s" % (it, PRIORITY_TITLES[it]))
             for w, v in PRIORITY[it]:
-                if not run_workload(args, cfg, nodes, cal, sha, key, out_root, w, [v]):
+                st = run_workload(args, cfg, nodes, cal, sha, key, out_root, w, [v])
+                if st["skipped"]:
                     busy.append("%s/%s" % (w, v))
+                if st["errors"] or st["unfinished"]:
+                    bad.append("%s/%s" % (w, v))
         if busy:
             log("left to the other pair (running there): %s; rerun this command when it is "
                 "done to check that nothing is left" % ", ".join(busy))
+        if bad:
+            log("unfinished (errors; rerun the same command to retry): %s" % ", ".join(bad))
         if args.dry_run:
             shutil.rmtree(out_root, ignore_errors=True)
+        if bad:
+            sys.exit(3)
+        if busy:
+            sys.exit(5)
+        log("priority items %s: done" % args.priority)
         return
     base = S.load_workload(args.workload)
     variants = (base["variant_names"] if args.variant == "all" else
                 (args.variant or "base").split(","))
-    run_workload(args, cfg, nodes, cal, sha, key, out_root, args.workload, variants)
+    st = run_workload(args, cfg, nodes, cal, sha, key, out_root, args.workload, variants)
+    if args.smoke and st["smoke_problems"]:
+        sys.exit(2)
 
 
 def run_workload(args, cfg, nodes, cal, sha, key, out_root, workload, variants):
     """Runs the variants of one workload in one session; a variant another
-    process (pair) is running is skipped. Returns False if any was skipped
-    that way."""
+    process (pair) is running is skipped. Returns {skipped: [variants
+    another pair holds], errors: [variants not run], unfinished: cells left
+    in error, smoke_problems}."""
     base = S.load_workload(workload)
     specs = [S.load_workload(workload, v) for v in variants]
+    for sp in specs:
+        check_spec_fits(sp, args.hw)
     sess = Session(args, cfg, nodes, cal, base["id"], sha, key, out_root)
     need_stock = any(S.build_of(c) == "stock" for sp in specs
                      for c in (args.configs.split(",") if args.configs else sp["configs"]))
     run = {"id": "%s-%d-%s" % (time.strftime("%Y%m%dT%H%M%S"), os.getpid(),
                                 "-".join(variants)),
-           "pair": args.pair or "", "code_sha": sha, "code_key": key, "args": vars(args),
-           "variants": variants,
+           "pair": args.pair or "", "code_sha": sha, "code_key": key,
+           "args": {k: v for k, v in vars(args).items() if k != "hw"},
+           "variants": variants, "hardware": args.hw["name"], "hosts": args.hosts,
            "nodes": {"server": cfg["server"], "client": cfg["client"],
-                     "iokernel_args": cfg.get("iokernel_args")},
+                     "iokernel_args": cfg.get("iokernel_args"), "clock_method":
+                     args.hw["clock"]["method"]},
            "started": time.strftime("%Y-%m-%dT%H:%M:%S")}
     sess.start_run(run)
     log("%s, session %s, variants %s, code %s (%s)%s%s" % (
@@ -1074,20 +1445,21 @@ def run_workload(args, cfg, nodes, cal, sha, key, out_root, workload, variants):
             pass
         sess.update_run(finished=time.strftime("%Y-%m-%dT%H:%M:%S"), levels=sess.levels_run,
                         skipped=skipped, errors=errors)
-    if args.smoke:
-        smoke_report(sess)
+    smoke_problems = smoke_report(sess) if args.smoke and not args.dry_run else 0
     if args.dry_run and not args.priority:
         shutil.rmtree(out_root, ignore_errors=True)
     log("done: %s (%d levels)" % (os.path.relpath(sess.dir, HERE) if not args.dry_run else
                                   "dry run", sess.levels_run))
-    return not skipped
+    return {"skipped": skipped, "errors": errors, "unfinished": sess.unfinished,
+            "smoke_problems": smoke_problems}
 
 
 def smoke_report(sess):
     """What a smoke run must show before real sessions: every configuration
-    ran, rows per kind parsed, the trace lines present."""
+    ran, rows per kind parsed, the trace lines present (each cell's last
+    attempt). Returns the number of incomplete cells."""
     rows = R.read_csv(os.path.join(sess.dir, "summary.csv"))
-    cells = R.read_csv(os.path.join(sess.dir, "cells.csv"))
+    cells = sorted(R.finished_cells(sess.dir).values(), key=lambda c: c["cell"])
     segs = R.read_csv(os.path.join(sess.dir, "segments.csv"))
     waits = R.read_csv(os.path.join(sess.dir, "waits.csv"))
     ctr = R.read_csv(os.path.join(sess.dir, "counters.csv"))
@@ -1116,7 +1488,10 @@ def smoke_report(sess):
             c["cell"][:26], c["status"], allr.get("sent_rps", "-"), len(kinds), len(sg), len(wt),
             "yes" if rx else "NO", "yes" if st else ("NO" if want_st else "-"),
             " ".join("%s=%s" % (r["group"][5:], r["p99"]) for r in kinds)))
+    if not cells:
+        problems += 1
     print("smoke: %s" % ("OK" if not problems else "%d cell(s) incomplete" % problems))
+    return problems
 
 
 if __name__ == "__main__":
