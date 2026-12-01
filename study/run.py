@@ -396,11 +396,11 @@ class Session:
                 collapses = 0
         return {"levels": step}
 
-    def run_fresh_levels(self, ctx, levels, bound_us=None):
+    def run_fresh_levels(self, ctx, levels, bound_us=None, first_step=0):
         """A fresh server for every level (overload, knee, calibration)."""
         spec = ctx["spec"]
         evs = []
-        for step, (rho, rps) in enumerate(levels):
+        for step, (rho, rps) in enumerate(levels, first_step):
             self.start_server(spec, ctx["config"])
             evs.append((rps, self.level(ctx, step, rho, rps, restarted=True, bound_us=bound_us,
                                         measure_s=spec.get("measure_s"))))
@@ -443,14 +443,16 @@ class Session:
             # every level passed: extend the grid upward once
             more = [levels[-1] + S.KNEE_STAGE1_STEP * (i + 1) for i in range(S.KNEE_STAGE1_LEVELS)]
             log("  stage 1: no failing level; extending to %d" % more[-1])
-            for rps, ev in self.run_fresh_levels(ctx, [(rho(r), r) for r in more], bound):
+            for rps, ev in self.run_fresh_levels(ctx, [(rho(r), r) for r in more], bound,
+                                                 first_step=len(passes)):
                 passes[rps] = [ev["passed"]]
             f = rules.first_failing(passes)
         elif f == levels[0] and not self.args.smoke:
             more = [levels[0] - S.KNEE_STAGE1_STEP * (i + 1) for i in range(S.KNEE_STAGE1_LEVELS)]
             more = [r for r in more if r > 0][::-1]
             log("  stage 1: the lowest level failed; extending down to %d" % more[0])
-            for rps, ev in self.run_fresh_levels(ctx, [(rho(r), r) for r in more], bound):
+            for rps, ev in self.run_fresh_levels(ctx, [(rho(r), r) for r in more], bound,
+                                                 first_step=len(passes)):
                 passes[rps] = [ev["passed"]]
             f = rules.first_failing(passes)
         censor = "" if f is not None else ">="

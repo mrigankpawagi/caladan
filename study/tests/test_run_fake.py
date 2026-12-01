@@ -109,6 +109,8 @@ class FakeRunTest(unittest.TestCase):
         self.assertNotEqual([o[0] for o in order], sorted(o[0] for o in order))
         rows = [r for r in R.valid_rows(d, "summary.csv") if r["group"] == "all"]
         self.assertTrue(all(r["restarted"] == "1" for r in rows))
+        keys = [(r["cell"], r["step"], r["try"]) for r in rows]
+        self.assertEqual(len(keys), len(set(keys)))     # stage-1 extensions number on
 
     def test_skew_probe_and_weights(self):
         run("class", "--fake", "--variant", "skew", "--session", "w", "--results", self.res,
