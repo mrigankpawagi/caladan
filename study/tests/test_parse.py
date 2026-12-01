@@ -3,7 +3,7 @@
 The .out fixtures are from the previous round (one node, IOKernel loopback):
 class-prio-healthy, overhead-fifo-overloaded and deadlines-hinted from the
 recheck session on xl170; class-hinted-collapse from release
-hint-study-data-v2 (w5-cores, burst variant). short-row-synthetic.out is
+the previous round's data release (w5-cores, burst variant). short-row-synthetic.out is
 hand-written in the format loadgen prints when almost nothing is answered.
 They predate the Counts/Waits/RxKthreads/ConnRx lines; NEW_LINES below
 exercises those in the format of this round's loadgen.
