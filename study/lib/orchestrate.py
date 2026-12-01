@@ -36,6 +36,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -48,8 +49,11 @@ from lib import spec as S  # noqa: E402
 
 SMOKE = [("class", "base"), ("mixed", "base"), ("overhead", "base"), ("deadlines", "base"),
          ("duration", "base"), ("class", "skew")]
-CAL_STEPS = [("cal-handler", "base"), ("cal-stock", "base"), ("cal-client", "all")]
+# cal-client: only the kthread-count variants (write_calibration reads c2-c8;
+# "all" would also run the base variant's levels, unused)
+CAL_STEPS = [("cal-handler", "base"), ("cal-stock", "base"), ("cal-client", "c2,c4,c6,c8")]
 HANDLER_TOL = 0.02
+STOP_GRACE_S = 60  # after Ctrl-C: how long a run.py step may take to stop
 _PRINT = threading.Lock()
 
 
@@ -92,8 +96,8 @@ class Runner:
             lf.write("\n# %s %s\n" % (time.strftime("%Y-%m-%dT%H:%M:%S"), " ".join(cmd)))
             p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                                  cwd=STUDY, bufsize=1)
-            self.procs.add(p)
-            try:
+
+            def pump():
                 for line in p.stdout:
                     out.append(line)
                     lf.write(line)
@@ -102,7 +106,19 @@ class Runner:
                         with _PRINT:
                             sys.stdout.write("[%s] %s" % (tag, line))
                             sys.stdout.flush()
+            t = threading.Thread(target=pump, daemon=True)
+            self.procs.add(p)
+            t.start()
+            try:
+                while t.is_alive():
+                    t.join(0.5)
                 rc = p.wait()
+            except KeyboardInterrupt:
+                # let run.py end its cell (remote cleanup, logs, meta.json)
+                # while its output still reaches the log
+                self.settle()
+                t.join(5)
+                raise
             finally:
                 self.procs.discard(p)
         if rc:
@@ -135,10 +151,41 @@ class Runner:
             raise errs[0]
         return res
 
+    def settle(self, grace=STOP_GRACE_S):
+        """After Ctrl-C: waits for the running run.py steps to stop. A
+        Ctrl-C in the terminal reaches them too (one process group): each
+        ends its cell attempt, kills the remote IOKernel and server, saves
+        the logs, releases its variant lock and exits within seconds. One
+        still running after `grace` s (only run_all.sh was signalled) gets
+        SIGINT, and after twice that SIGTERM. A second Ctrl-C forces
+        SIGTERM at once. Rerunning before they stopped would find the
+        variants locked or have the old run kill the new run's servers."""
+        live = [p for p in list(self.procs) if p.poll() is None]
+        if not live:
+            return
+        say("interrupted: waiting for %d run.py step(s) to stop (kill the remote servers, save "
+            "logs); Ctrl-C again to force" % len(live))
+        t0 = time.time()
+        sent = False
+        try:
+            while any(p.poll() is None for p in live):
+                if not sent and time.time() - t0 > grace:
+                    for p in live:
+                        if p.poll() is None:
+                            p.send_signal(signal.SIGINT)
+                    sent = True
+                if time.time() - t0 > 2 * grace:
+                    break
+                time.sleep(0.2)
+        except KeyboardInterrupt:
+            pass
+        self.kill_all()
+
     def kill_all(self):
         for p in list(self.procs):
             try:
-                p.terminate()
+                if p.poll() is None:
+                    p.terminate()
             except OSError:
                 pass
 
@@ -349,7 +396,7 @@ def main(argv=None):
         say("STOPPED: %s" % e)
         return 1
     except KeyboardInterrupt:
-        r.kill_all()
+        r.settle()
         say("interrupted: rerun the same command to resume")
         return 130
     say("finished in %.1f h" % ((time.time() - t0) / 3600))
