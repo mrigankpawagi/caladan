@@ -2,7 +2,6 @@
  "id": "mixed",
  "title": "Every hint given; class and deadline disagree (bulk is due before loose)",
  "server_kthreads": 4,
- "_batch_hint": "pending decision (DESIGN-NOTES item 4): batch's hint is low:550:50 (deadline = its SLO); for no deadline change it to low:0:50",
  "kinds": [
   {
    "name": "tight",
@@ -43,7 +42,10 @@
   "prio_edf",
   "hinted",
   "edf",
+  "fifo+rx",
+  "prio+rx",
   "hinted+rx",
+  "edf+rx",
   "prio+cap",
   "prio+promote",
   "hinted+cap",
@@ -65,28 +67,49 @@
    "server_kthreads": 2,
    "configs": [
     "fifo",
+    "prio",
     "hinted",
-    "edf"
+    "edf",
+    "hinted+rx"
    ],
-   "aa_pairs": []
+   "aa_pairs": [],
+   "not_run": {
+    "prio_edf": "hinted"
+   }
   },
   "cores6": {
    "server_kthreads": 6,
    "configs": [
     "fifo",
+    "prio",
     "hinted",
-    "edf"
+    "edf",
+    "hinted+rx"
    ],
-   "aa_pairs": []
+   "aa_pairs": [],
+   "not_run": {
+    "prio_edf": "hinted"
+   }
   },
   "cores8": {
    "server_kthreads": 8,
    "configs": [
     "fifo",
+    "prio",
     "hinted",
-    "edf"
+    "edf",
+    "hinted+rx"
    ],
-   "aa_pairs": []
+   "aa_pairs": [],
+   "not_run": {
+    "prio_edf": "hinted"
+   }
   }
- }
+ },
+ "not_run": {
+  "prio_edf+rx": "hinted+rx",
+  "prio_edf+cap": "hinted+cap",
+  "prio_edf+promote": "hinted+promote"
+ },
+ "_options": "+cap 495/250/500 (HIGH: the larger of tight 100-5 and loose 500-5; NORMAL bulk 300-50; LOW batch 550-50); +promote X = 250 (DESIGN.md 6)"
 }

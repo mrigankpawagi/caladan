@@ -1,7 +1,7 @@
 """Workloads, configurations and the study's fixed constants (DESIGN.md).
 
-Every rule the design leaves as a pending decision is a single constant or
-function here, so it can be changed in one place:
+Every rule DESIGN.md settles (sections 2, 6, 8.5) is a single constant or
+function here, so it lives in one place:
 
   CAP_RULE           how +cap's per-class cap is derived from the SLOs
   SERVED_RESP_FRAC,
@@ -14,7 +14,9 @@ function here, so it can be changed in one place:
 A workload file (workloads/<name>.json) lists its kinds (service time,
 weight, hint in loadgen's --hintmap syntax class:deadline_us:service_us with
 0 = not given), the configurations run on it, the phases (search, sweep,
-overload, knee) and its variants (entries merged over the base).
+overload, knee), the A/A pairs (DESIGN.md 5, "aa_pairs"), the configurations
+left out as identical to one that is run ("not_run": {left out: run}) and its
+variants (entries merged over the base).
 """
 
 import copy
@@ -24,7 +26,7 @@ import os
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-# ---- pending-decision constants ------------------------------------------
+# ---- settled constants (DESIGN.md 2, 6, 8.5) --------------------------------
 
 # +cap: the cap of a class = its kind's SLO minus its own duration
 # ("slo-own", the decided rule) or additionally minus the longest duration
@@ -214,6 +216,11 @@ def load_workload(path, variant=None):
     spec["variant_names"] = ["base"] * (not base.get("no_base", False)) + list(variants)
     for c in spec["configs"]:
         parse_config(c)
+    for c, same in spec.get("not_run", {}).items():
+        parse_config(c)
+        if c in spec["configs"]:
+            raise SystemExit("workload %s/%s runs %s, which it lists as not run (= %s)" % (
+                spec["id"], spec["variant"], c, same))
     return spec
 
 

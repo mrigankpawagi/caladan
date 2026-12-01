@@ -34,6 +34,7 @@
   "prio",
   "hinted",
   "edf",
+  "fifo+rx",
   "hinted+rx",
   "prio+cap",
   "prio+promote",
@@ -44,6 +45,14 @@
   [
    "prio",
    "hinted"
+  ],
+  [
+   "prio+cap",
+   "hinted+cap"
+  ],
+  [
+   "prio+promote",
+   "hinted+promote"
   ],
   [
    "fifo",
@@ -62,7 +71,12 @@
     "hinted",
     "hinted+rx"
    ],
-   "aa_pairs": []
+   "aa_pairs": [],
+   "not_run": {
+    "prio": "hinted",
+    "prio_edf": "hinted",
+    "edf": "fifo"
+   }
   },
   "cores6": {
    "server_kthreads": 6,
@@ -71,7 +85,12 @@
     "hinted",
     "hinted+rx"
    ],
-   "aa_pairs": []
+   "aa_pairs": [],
+   "not_run": {
+    "prio": "hinted",
+    "prio_edf": "hinted",
+    "edf": "fifo"
+   }
   },
   "cores8": {
    "server_kthreads": 8,
@@ -80,11 +99,51 @@
     "hinted",
     "hinted+rx"
    ],
-   "aa_pairs": []
+   "aa_pairs": [],
+   "not_run": {
+    "prio": "hinted",
+    "prio_edf": "hinted",
+    "edf": "fifo"
+   }
   },
   "overload": {
    "phases": [
     "overload"
+   ],
+   "aa_pairs": [
+    [
+     "prio",
+     "hinted"
+    ],
+    [
+     "prio+cap",
+     "hinted+cap"
+    ],
+    [
+     "prio+promote",
+     "hinted+promote"
+    ]
+   ],
+   "configs": [
+    "fifo",
+    "prio",
+    "hinted",
+    "prio+cap",
+    "prio+promote",
+    "hinted+cap",
+    "hinted+promote"
+   ],
+   "not_run": {
+    "prio_edf": "hinted",
+    "edf": "fifo"
+   }
+  },
+  "skew": {
+   "skew": [
+    0.4,
+    0.2,
+    0.2,
+    0.2
    ],
    "aa_pairs": [
     [
@@ -96,27 +155,20 @@
     "fifo",
     "prio",
     "hinted",
-    "prio+cap",
-    "prio+promote",
     "hinted+cap",
     "hinted+promote"
-   ]
-  },
-  "skew": {
-   "skew": [
-    0.4,
-    0.2,
-    0.2,
-    0.2
    ],
-   "aa_pairs": [],
-   "configs": [
-    "fifo",
-    "prio",
-    "hinted",
-    "hinted+cap",
-    "hinted+promote"
-   ]
+   "not_run": {
+    "prio_edf": "hinted",
+    "edf": "fifo"
+   },
+   "_skew": "server RX kthread 0's connections carry 40% of requests, each other kthread's 20%: loadgen --conn-weights (PR #10) from the probe's connection map"
   }
- }
+ },
+ "not_run": {
+  "prio_edf": "hinted",
+  "prio+rx": "hinted+rx",
+  "edf+rx": "fifo+rx"
+ },
+ "_options": "+cap 95/500/500 (HIGH short 100-5, NORMAL long 550-50, LOW batch 550-50); +promote X = 250 (LOW's cap / 2 steps): lib/spec.py derives both (DESIGN.md 6)"
 }

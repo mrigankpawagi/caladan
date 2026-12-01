@@ -31,11 +31,25 @@
  ],
  "configs": [
   "fifo",
-  "hinted"
+  "prio_edf",
+  "hinted",
+  "hinted+rx",
+  "hinted+cap",
+  "hinted+promote"
  ],
- "aa_pairs": [],
+ "aa_pairs": [
+  [
+   "fifo",
+   "prio_edf"
+  ]
+ ],
  "phases": [
   "search",
   "sweep"
- ]
+ ],
+ "not_run": {
+  "prio": "fifo",
+  "edf": "fifo"
+ },
+ "_options": "+cap 0/500/0, +promote X = 500, as duration (DESIGN.md 6)"
 }

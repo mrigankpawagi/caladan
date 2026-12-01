@@ -85,6 +85,89 @@ class WorkloadTest(unittest.TestCase):
         self.assertEqual(S.hint_display(S.load_workload("duration")["kinds"][0]), "NORMAL:-:5")
 
 
+# DESIGN.md 10's budget table and 5's construction pairs, per workload variant
+MATRIX = {
+    ("class", "base"): ["fifo", "prio", "hinted", "edf", "fifo+rx", "hinted+rx", "prio+cap",
+                        "prio+promote", "hinted+cap", "hinted+promote"],
+    ("class", "overload"): ["fifo", "prio", "hinted", "prio+cap", "prio+promote", "hinted+cap",
+                            "hinted+promote"],
+    ("class", "skew"): ["fifo", "prio", "hinted", "hinted+cap", "hinted+promote"],
+    ("class", "cores2"): ["fifo", "hinted", "hinted+rx"],
+    ("class", "cores6"): ["fifo", "hinted", "hinted+rx"],
+    ("class", "cores8"): ["fifo", "hinted", "hinted+rx"],
+    ("mixed", "base"): ["fifo", "prio", "prio_edf", "hinted", "edf", "fifo+rx", "prio+rx",
+                        "hinted+rx", "edf+rx", "prio+cap", "prio+promote", "hinted+cap",
+                        "hinted+promote", "edf+cap"],
+    ("mixed", "cores2"): ["fifo", "prio", "hinted", "edf", "hinted+rx"],
+    ("mixed", "cores6"): ["fifo", "prio", "hinted", "edf", "hinted+rx"],
+    ("mixed", "cores8"): ["fifo", "prio", "hinted", "edf", "hinted+rx"],
+    ("deadlines", "base"): ["fifo", "prio", "hinted", "edf", "fifo+rx", "hinted+rx"],
+    ("duration", "base"): ["fifo", "prio_edf", "hinted", "fifo+rx", "hinted+rx", "hinted+cap",
+                           "hinted+promote"],
+    ("duration-mislabeled", "base"): ["fifo", "prio_edf", "hinted", "hinted+rx", "hinted+cap",
+                                      "hinted+promote"],
+    ("overhead", "base"): ["stock", "fifo", "fifo#2", "prio", "hinted", "hinted+cap",
+                           "hinted+promote"],
+    ("overhead", "cores4"): ["stock", "fifo", "prio", "hinted", "hinted+cap", "hinted+promote"],
+    ("overhead", "cores6"): ["stock", "fifo", "prio", "hinted", "hinted+cap", "hinted+promote"],
+    ("overhead", "cores8"): ["stock", "fifo", "prio", "hinted", "hinted+cap", "hinted+promote"],
+    ("overhead", "3class"): ["hinted"],
+}
+AA = {
+    ("class", "base"): {("prio", "hinted"), ("prio+cap", "hinted+cap"),
+                        ("prio+promote", "hinted+promote"), ("fifo", "edf")},
+    ("class", "overload"): {("prio", "hinted"), ("prio+cap", "hinted+cap"),
+                            ("prio+promote", "hinted+promote")},
+    ("class", "skew"): {("prio", "hinted")},
+    ("mixed", "base"): {("prio_edf", "hinted")},
+    ("deadlines", "base"): {("fifo", "prio"), ("hinted", "edf")},
+    ("duration", "base"): {("fifo", "prio_edf")},
+    ("duration-mislabeled", "base"): {("fifo", "prio_edf")},
+    ("overhead", "base"): {("fifo", "fifo#2")},
+    ("overhead", "cores2-2us"): {("fifo", "fifo#2")},
+}
+
+
+class DesignMatrixTest(unittest.TestCase):
+    def test_configs(self):
+        for (w, v), want in MATRIX.items():
+            self.assertEqual(sorted(S.load_workload(w, v)["configs"]), sorted(want), (w, v))
+
+    def test_aa_pairs(self):
+        for w in ("class", "mixed", "deadlines", "duration", "duration-mislabeled", "overhead"):
+            for v in S.load_workload(w)["variant_names"]:
+                got = {tuple(p) for p in S.load_workload(w, v).get("aa_pairs", [])}
+                self.assertEqual(got, AA.get((w, v), set()), (w, v))
+
+    def test_not_run(self):
+        # every configuration left out as identical names one that is run
+        for w in ("class", "mixed", "deadlines", "duration", "duration-mislabeled"):
+            for v in S.load_workload(w)["variant_names"]:
+                sp = S.load_workload(w, v)
+                for c, same in sp.get("not_run", {}).items():
+                    S.parse_config(c)
+                    self.assertNotIn(c, sp["configs"], (w, v, c))
+                    self.assertIn(same, sp["configs"], (w, v, c))
+
+    def test_option_constants(self):
+        # DESIGN.md 6: +cap HIGH/NORMAL/LOW and +promote X per workload
+        want = {"class": ("95 500 500", 250), "mixed": ("495 250 500", 250),
+                "duration": ("0 500 0", 500), "duration-mislabeled": ("0 500 0", 500),
+                "overhead": ("500 500 500", 250)}
+        for w, (cap, x) in want.items():
+            for v in S.load_workload(w)["variant_names"]:
+                sp = S.load_workload(w, v)
+                if any("+cap" in c or "+promote" in c for c in sp["configs"]):
+                    self.assertEqual(S.option_lines(sp, ["cap"]), ["runtime_sched_cap_us " + cap])
+                    self.assertEqual(S.option_lines(sp, ["promote"]),
+                                     ["runtime_sched_promote_us %d" % x])
+
+    def test_no_pending_notes(self):
+        for w in ("class", "mixed", "deadlines", "duration", "duration-mislabeled", "overhead"):
+            with open(os.path.join(S.HERE, "workloads", w + ".json")) as f:
+                self.assertNotIn("pending", f.read().lower(), w)
+
+
 class ConfigTest(unittest.TestCase):
     def test_parse(self):
         self.assertEqual(S.parse_config("hinted+rx"), ("hinted", ["rx"], ""))

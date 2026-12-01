@@ -27,16 +27,26 @@
   "prio",
   "hinted",
   "edf",
+  "fifo+rx",
   "hinted+rx"
  ],
  "aa_pairs": [
   [
    "fifo",
    "prio"
+  ],
+  [
+   "hinted",
+   "edf"
   ]
  ],
  "phases": [
   "search",
   "sweep"
- ]
+ ],
+ "not_run": {
+  "prio_edf": "hinted",
+  "prio+rx": "fifo+rx",
+  "edf+rx": "hinted+rx"
+ }
 }

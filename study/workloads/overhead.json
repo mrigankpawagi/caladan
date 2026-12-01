@@ -44,8 +44,12 @@
   "cores4": {
    "server_kthreads": 4,
    "configs": [
+    "stock",
     "fifo",
-    "hinted"
+    "prio",
+    "hinted",
+    "hinted+cap",
+    "hinted+promote"
    ],
    "knee": {
     "expected_per_core_rps": 650000,
@@ -56,8 +60,12 @@
   "cores6": {
    "server_kthreads": 6,
    "configs": [
+    "stock",
     "fifo",
-    "hinted"
+    "prio",
+    "hinted",
+    "hinted+cap",
+    "hinted+promote"
    ],
    "knee": {
     "expected_per_core_rps": 650000,
@@ -68,8 +76,12 @@
   "cores8": {
    "server_kthreads": 8,
    "configs": [
+    "stock",
     "fifo",
-    "hinted"
+    "prio",
+    "hinted",
+    "hinted+cap",
+    "hinted+promote"
    ],
    "knee": {
     "expected_per_core_rps": 650000,
@@ -121,8 +133,12 @@
     }
    ],
    "configs": [
+    "stock",
     "fifo",
-    "hinted"
+    "prio",
+    "hinted",
+    "hinted+cap",
+    "hinted+promote"
    ],
    "knee": {
     "expected_per_core_rps": 360000,
@@ -143,8 +159,12 @@
     }
    ],
    "configs": [
+    "stock",
     "fifo",
-    "hinted"
+    "prio",
+    "hinted",
+    "hinted+cap",
+    "hinted+promote"
    ],
    "knee": {
     "expected_per_core_rps": 360000,
@@ -165,8 +185,12 @@
     }
    ],
    "configs": [
+    "stock",
     "fifo",
-    "hinted"
+    "prio",
+    "hinted",
+    "hinted+cap",
+    "hinted+promote"
    ],
    "knee": {
     "expected_per_core_rps": 360000,
