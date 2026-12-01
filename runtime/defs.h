@@ -331,6 +331,8 @@ enum {
 	STAT_PICK_CALLS,		/* calls to the policy (runqueue depth >= 2),
 					   counted only with runtime_sched_stats */
 	STAT_PICK_CYCLES,		/* cycles spent in those calls (likewise) */
+	STAT_PICK_OVERDUE,		/* picks of an overdue thread (+cap) */
+	STAT_PICK_PROMOTED,		/* picks of a promoted thread (+promote) */
 
 	/* network stack counters */
 	STAT_RX_BYTES,
@@ -774,13 +776,19 @@ extern void thread_ready_head_locked(thread_t *th);
 extern void thread_mark_softirq(thread_t *th);
 extern void thread_mark_runtime(thread_t *th);
 
-/* thread-hint scheduling policy (runtime_sched_policy, runtime_sched_stats) */
+/*
+ * thread-hint scheduling policy (runtime_sched_policy, runtime_sched_stats,
+ * runtime_sched_softirq_first, runtime_sched_cap_us, runtime_sched_promote_us)
+ */
 extern int sched_policy_select(const char *name);
 extern const char *sched_policy_name(void);
 extern int sched_policy_index(void);
 extern bool sched_policy_active;
 extern bool sched_stats_enabled;
 extern bool sched_softirq_first;
+extern unsigned int sched_cap_us[2];
+extern unsigned int sched_promote_us;
+extern int sched_starvation_setup(void);
 
 /**
  * thread_is_hinted - true if @th carries scheduling hints. Compiles to false

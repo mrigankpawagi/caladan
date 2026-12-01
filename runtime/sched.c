@@ -179,6 +179,9 @@ static void drain_overflow(struct kthread *l)
 bool sched_stats_enabled;
 /* process arrived packets before the runqueue (runtime_sched_softirq_first) */
 bool sched_softirq_first;
+/* +cap and +promote as configured, in microseconds (0 = off; sched_policy.h) */
+unsigned int sched_cap_us[2];	/* NORMAL, LOW */
+unsigned int sched_promote_us;
 
 /*
  * Set the first time an application thread is given a non-NORMAL class, or
@@ -204,8 +207,9 @@ static inline void sched_note_class(const thread_t *th)
 		ACCESS_ONCE(sched_policy_active) = true;
 }
 
-/* the active policy */
+/* the active policy, and its choose function (with +cap or +promote if on) */
 static const struct sched_policy *sched_policy = &sched_policies[1]; /* prio */
+static sched_choose_fn_t sched_choose = choose_prio;
 
 /**
  * sched_policy_select - selects the scheduling policy by name
@@ -220,6 +224,7 @@ int sched_policy_select(const char *name)
 	for (i = 0; i < ARRAY_SIZE(sched_policies); i++) {
 		if (!strcmp(name, sched_policies[i].name)) {
 			sched_policy = &sched_policies[i];
+			sched_choose = sched_policy->choose;
 			sched_policy_active = true;	/* explicit choice */
 			return 0;
 		}
@@ -238,6 +243,50 @@ int sched_policy_index(void)
 	return sched_policy - sched_policies;
 }
 
+/**
+ * sched_starvation_setup - turns on +cap or +promote, once the config is read
+ *
+ * Returns 0 if successful, or -EINVAL if both are set, or one is set under
+ * a policy where it would change nothing (fifo; +promote under edf).
+ */
+int sched_starvation_setup(void)
+{
+	bool cap = sched_cap_us[0] || sched_cap_us[1];
+
+	if (cap && sched_promote_us) {
+		log_err("runtime_sched_cap_us and runtime_sched_promote_us "
+			"cannot be combined");
+		return -EINVAL;
+	}
+
+	if (cap) {
+		if (!sched_policy->choose_cap) {
+			log_err("runtime_sched_cap_us has no effect under "
+				"runtime_sched_policy %s", sched_policy->name);
+			return -EINVAL;
+		}
+		sched_cap_tsc[sched_key_class[THREAD_PRIO_NORMAL]] =
+			(uint64_t)sched_cap_us[0] * cycles_per_us;
+		sched_cap_tsc[sched_key_class[THREAD_PRIO_LOW]] =
+			(uint64_t)sched_cap_us[1] * cycles_per_us;
+		sched_choose = sched_policy->choose_cap;
+		log_info("cfg: wait caps (+cap): NORMAL %u us, LOW %u us "
+			 "(0 = none)", sched_cap_us[0], sched_cap_us[1]);
+	} else if (sched_promote_us) {
+		if (!sched_policy->choose_promote) {
+			log_err("runtime_sched_promote_us has no effect under "
+				"runtime_sched_policy %s", sched_policy->name);
+			return -EINVAL;
+		}
+		sched_promote_tsc = (uint64_t)sched_promote_us * cycles_per_us;
+		sched_choose = sched_policy->choose_promote;
+		log_info("cfg: promotion (+promote): one class per %u us waited",
+			 sched_promote_us);
+	}
+
+	return 0;
+}
+
 /* per-class counters are indexed by prio_class */
 BUILD_ASSERT(THREAD_PRIO_NORMAL == 0 && THREAD_PRIO_HIGH == 1 &&
 	     THREAD_PRIO_LOW == 2 && THREAD_PRIO_SOFTIRQ == 3);
@@ -250,14 +299,16 @@ BUILD_ASSERT(STAT_WAIT_CYCLES_SOFTIRQ ==
  * runtime_sched_stats 1, since this bookkeeping is itself overhead): the
  * class of the chosen thread and how long it waited since it was readied,
  * the runqueue depth, whether a thread of a higher class was left waiting
- * (a pick prio would have made differently), and whether a thread with a
- * deadline was picked after it. The deadline counters count picks, not
- * requests: a thread that blocks or is preempted is counted again.
+ * (a pick prio would have made differently), whether a thread with a
+ * deadline was picked after it, and whether the thread was overdue (+cap)
+ * or promoted (+promote), judged when counted, just after the pick. The
+ * deadline counters count picks, not requests: a thread that blocks or is
+ * preempted is counted again.
  */
 static void sched_count_pick(struct kthread *k, uint32_t n, uint32_t best,
 			     thread_t *th)
 {
-	uint64_t now = rdtsc();
+	uint64_t now = rdtsc(), key_cls = th->sched_key >> SCHED_KEY_CLASS_SHIFT;
 	uint8_t cls = sched_key_class[th->prio_class];
 	/* runtime service threads (HIGH) count with the helper threads */
 	uint8_t bucket = th->runtime_thread ? THREAD_PRIO_SOFTIRQ : th->prio_class;
@@ -281,6 +332,17 @@ static void sched_count_pick(struct kthread *k, uint32_t n, uint32_t best,
 		if (now > th->deadline_tsc)
 			k->stats[STAT_DEADLINE_MISS_AT_PICK]++;
 	}
+
+	/* sched_cap_tsc and sched_promote_tsc are all 0 unless turned on */
+	if (sched_cap_tsc[key_cls] &&
+	    th->enqueue_tsc < sched_tsc_ago(now, sched_cap_tsc[key_cls]))
+		k->stats[STAT_PICK_OVERDUE]++;
+	if (sched_promote_tsc && key_cls &&
+	    sched_promote_key(th->sched_key, th->enqueue_tsc,
+			      sched_tsc_ago(now, sched_promote_tsc),
+			      sched_tsc_ago(now, 2 * sched_promote_tsc)) <
+	    th->sched_key)
+		k->stats[STAT_PICK_PROMOTED]++;
 }
 
 /**
@@ -302,11 +364,11 @@ static thread_t *sched_pop_next(struct kthread *k)
 	if (n == 1 || !ACCESS_ONCE(sched_policy_active)) {
 		best = 0;
 	} else if (likely(!sched_stats_enabled)) {
-		best = sched_policy->choose(k, n);
+		best = sched_choose(k, n);
 	} else {
 		uint64_t t0 = rdtsc();
 
-		best = sched_policy->choose(k, n);
+		best = sched_choose(k, n);
 		k->stats[STAT_PICK_CALLS]++;
 		k->stats[STAT_PICK_CYCLES] += rdtsc() - t0;
 	}
@@ -346,6 +408,12 @@ const char *sched_policy_name(void)
 }
 
 int sched_policy_index(void)
+{
+	return 0;
+}
+
+/* the config parser rejects +cap and +promote without hint support */
+int sched_starvation_setup(void)
 {
 	return 0;
 }
