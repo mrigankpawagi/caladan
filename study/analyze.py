@@ -631,6 +631,20 @@ def workload_tables(wd, variant):
                 "| cell | attempt | error |", "|---|---|---|"]
         out += ["| %s | %s | %s |" % (c["cell"], c["attempt"], (c.get("error") or "")[:120])
                 for c in errs] + [""]
+    out += f3_table(wd, variant)
+    pairs = defaultdict(set)
+    for c in wd.cells.values():
+        if c["variant"] == variant and c.get("pair"):
+            pairs[c["repeat"]].add(c["pair"])
+    if pairs:
+        mixed = {r: p for r, p in pairs.items() if len(p) > 1}
+        out += ["## Node pairs", "",
+                "Pairs per repeat: %s." % "; ".join("r%s: %s" % (r, ", ".join(sorted(p)))
+                                                     for r, p in sorted(pairs.items()))]
+        if mixed:
+            out.append("**Repeats %s ran on more than one pair**: their paired verdicts mix "
+                       "pairs (DESIGN.md 10)." % ", ".join("r%s" % r for r in sorted(mixed)))
+        out.append("")
     sk = skew_check(wd, variant)
     if sk:
         out += sk
@@ -812,6 +826,54 @@ def class_shares(wd, variant, config, rho, phases):
     return {cls: (med(a), med(b)) for cls, (a, b) in acc.items()}
 
 
+def counter_at(wd, variant, config, rho, phases, field):
+    """{repeat: a counters.csv field} at rho (last try of the level)."""
+    out = {}
+    for r in wd.ctr:
+        if (r["variant"] == variant and r["config"] == config and r["phase"] in phases
+                and rkey(fnum(r.get("rho"))) == rkey(rho)):
+            v = fnum(r.get(field))
+            if v is not None:
+                out[int(r["repeat"])] = v      # rows are in run order: the last try wins
+    return out
+
+
+def overflow_at(wd, variant, config, rho, phases):
+    """Median over repeats of threads readied into the overflow list per
+    level (rq_overflow) and of those with hints (hinted_overflow)."""
+    return (med(list(counter_at(wd, variant, config, rho, phases, "rq_overflow").values())),
+            med(list(counter_at(wd, variant, config, rho, phases, "hinted_overflow").values())))
+
+
+def f3_table(wd, variant):
+    """F3's numbers: per class served fraction, and the overflow counts, at
+    the sweep's top levels and in overload."""
+    sp = wd.spec(variant)
+    classes = [c for c in CLASS_ORDER if c in S.kinds_by_class(sp)]
+    out = []
+    for w, v, ph in f3_sources(wd, variant):
+        cs = w.configs(v, ph)
+        rows = []
+        for c in cs:
+            for rho in sorted(w.by_rho(v, c, ph)):
+                if rho < 0.9 - 1e-9:
+                    continue
+                sh = class_shares(w, v, c, rho, ph)
+                ov, hov = overflow_at(w, v, c, rho, ph)
+                rows.append("| %s | %.2f | %s | %s | %s |" % (
+                    c, rho, " | ".join(fmt(sh.get(k, (None,))[0], "%.3f") for k in classes),
+                    fmt(ov), fmt(hov)))
+        if rows:
+            out += ["## F3: served fraction per class and the overflow list (%s, rho >= 0.9)"
+                    % name_of(w.workload, v), "",
+                    "Median of repeats. rq_overflow / hinted_overflow: threads readied into "
+                    "the overflow list during the level (the 32-slot ring was full).", "",
+                    "| config | rho | " + " | ".join("%s served" % k.upper() for k in classes)
+                    + " | rq_overflow | hinted_overflow |",
+                    "|---|---|" + "---|" * len(classes) + "---|---|"] + rows + [""]
+    return out
+
+
 def f3_sources(wd, variant):
     srcs = [(wd, variant, ("sweep", "overload"))]
     if wd.workload == "class" and variant == "base" and "overload" in wd.variants:
@@ -827,7 +889,29 @@ def fig_classes(wd, variant):
     cs = sort_configs(set().union(*[set(w.configs(v, ph)) for w, v, ph in srcs]))
     if not cs:
         return None
-    fig, axes = plt.subplots(2, len(classes), figsize=(3.2 * len(classes), 5), squeeze=False)
+    fig, axes = plt.subplots(3, len(classes), figsize=(3.2 * len(classes), 7.4), squeeze=False)
+    for j in range(len(classes)):
+        # bottom row: threads readied into the overflow list per level (all
+        # classes; rq_overflow), one panel per figure, the others blank
+        ax = axes[2][j]
+        axes_style(ax)
+        if j:
+            ax.axis("off")
+            continue
+        for c in cs:
+            pts = {}
+            for w, v, ph in srcs:
+                for rho in sorted(w.by_rho(v, c, ph)):
+                    ov = overflow_at(w, v, c, rho, ph)[0]
+                    if ov is not None and rho not in pts:
+                        pts[rho] = ov
+            pts = sorted(pts.items())
+            if pts:
+                col, mk, ls, al = style(c)
+                ax.plot([p[0] for p in pts], [p[1] for p in pts], color=col, marker=mk,
+                        linestyle=ls, alpha=al, linewidth=1.3, markersize=3)
+        ax.set_title("rq_overflow per level", loc="left")
+        ax.set_xlabel("rho")
     for j, cls in enumerate(classes):
         for i, title in enumerate(("served fraction", "CPU share")):
             ax = axes[i][j]
@@ -845,8 +929,6 @@ def fig_classes(wd, variant):
                     ax.plot([p[0] for p in pts], [p[1] for p in pts], color=col, marker=mk,
                             linestyle=ls, alpha=al, linewidth=1.3, markersize=3, label=c)
             ax.set_title("%s: %s" % (cls.upper(), title), loc="left")
-            if i == 1:
-                ax.set_xlabel("rho")
     legend(fig, axes)
     fig.suptitle("%s, session %s: time division per class (median of repeats)"
                  % (name_of(wd.workload, variant), wd.session), y=1.01, x=0.01, ha="left")
@@ -1508,85 +1590,138 @@ def evaluate_predictions(session, wds, verdicts, kn, pick_rows):
     ps.append(p.finish())
 
     # P2
-    p = P("P2", "class options: not lower than plain, higher for prio; batch max at 0.85 <= ~650 "
-                "us (plain above); short p99 at 0.85 rises <= 20%")
+    p = P("P2", "class options: +cap ties plain; +promote higher (~0.88-0.93); batch max at 0.85 "
+                "<= ~650 us under both (plain above); short p99 at 0.85 rises <= 20%")
     x = V("class")
     wd = wds.get("class")
     if x:
         ref, any_ = False, False
         for base in ("prio", "hinted"):
+            if base not in x.sl:
+                continue
+            bp = med(list(kind_metric(wd, "base", base, "batch", 0.85, "max").values()))
+            if bp is not None:
+                p.check("%s batch max at 0.85: %s us > 650" % (base, fmt(bp)), bp > 650)
             for o in ("cap", "promote"):
                 c = base + "+" + o
-                if c not in x.sl or base not in x.sl:
+                if c not in x.sl:
                     continue
                 any_ = True
                 v = vs(x, c, base)
-                p.check("%s vs %s: %s" % (c, base, v), v != "lower" and (v == "higher" or base != "prio"))
+                want = "tie" if o == "cap" else "higher"
+                p.check("%s vs %s: %s (predicted %s)" % (c, base, v, want), v == want)
                 ref = ref or v == "lower"
+                if o == "promote":
+                    p.check("%s median %s in 0.88-0.93" % (c, fmt(x.median(c), "%.2f")),
+                            in_range(x.median(c), 0.88, 0.93))
                 bm = med(list(kind_metric(wd, "base", c, "batch", 0.85, "max").values()))
-                bp = med(list(kind_metric(wd, "base", base, "batch", 0.85, "max").values()))
                 if bm is not None:
-                    p.check("%s batch max at 0.85: %s us (plain %s)" % (c, fmt(bm), fmt(bp)), bm <= 650)
+                    p.check("%s batch max at 0.85: %s us <= 650" % (c, fmt(bm)), bm <= 650)
                     ref = ref or bm > 650
                 rr = RU.paired(kind_metric(wd, "base", c, "short", 0.85, "p99"),
                                kind_metric(wd, "base", base, "short", 0.85, "p99"))[1]
                 if rr:
-                    p.check("%s short p99 / plain at 0.85: %.3f" % (c, med(rr)), med(rr) <= 1.2)
+                    p.check("%s short p99 / plain at 0.85: %.3f <= 1.2" % (c, med(rr)),
+                            med(rr) <= 1.2)
         p.refuted = ref if any_ else None
     ps.append(p.finish())
 
     # P3
-    p = P("P3", "+rx: hinted+rx ties or is lower than hinted on class and mixed")
+    p = P("P3", "+rx: fifo+rx ties fifo everywhere; on class and mixed each +rx ties or is lower "
+                "than plain; on duration hinted+rx ties or is higher")
     ref, any_ = False, False
-    for w in ("class", "mixed"):
-        x = V(w)
-        if x and "hinted+rx" in x.sl and "hinted" in x.sl:
-            any_ = True
-            v = vs(x, "hinted+rx", "hinted")
-            p.check("%s: hinted+rx vs hinted %s" % (w, v), v in ("tie", "lower"))
-            ref = ref or v == "higher"
+    for (w, v), x in sorted(verdicts.items()):
+        if w not in ("class", "mixed", "deadlines", "duration", "duration-mislabeled"):
+            continue
+        for c in sort_configs(x.sl):
+            pol, opts, _ = S.parse_config(c)
+            if opts != ["rx"] or pol not in x.sl:
+                continue
+            vv = vs(x, c, pol)
+            if pol == "fifo":
+                any_ = True
+                p.check("%s: fifo+rx vs fifo %s" % (name_of(w, v), vv), vv == "tie")
+                ref = ref or vv in ("higher", "lower")
+            if w in ("class", "mixed") and pol != "fifo":
+                any_ = True
+                p.check("%s: %s vs %s %s (tie or lower)" % (name_of(w, v), c, pol, vv),
+                        vv in ("tie", "lower"))
+                ref = ref or vv == "higher"
+            elif w == "duration" and pol == "hinted":
+                p.check("duration: hinted+rx vs hinted %s (tie or higher)" % vv,
+                        vv in ("tie", "higher"))
     p.refuted = ref if any_ else None
     ps.append(p.finish())
 
     # P4
-    p = P("P4", "mixed: fifo ~0.66-0.74, tight binds; prio, prio_edf = hinted, edf ~0.83-0.90, "
-                "tied, all bound by batch")
+    p = P("P4", "mixed: fifo ~0.66-0.74, tight binds; prio, prio_edf = hinted ~0.83-0.90, tied, "
+                "batch binds; edf higher (~0.88-0.95), bulk and batch bind together")
     x = V("mixed")
     if x and "fifo" in x.sl:
         p.check("fifo median %s in 0.66-0.74" % fmt(x.median("fifo"), "%.2f"),
                 in_range(x.median("fifo"), 0.66, 0.74))
         p.check("fifo binds: %s" % x.binding("fifo"), x.binding("fifo") == "tight")
-        four = [c for c in ("prio", "prio_edf", "hinted", "edf") if c in x.sl]
+        three = [c for c in ("prio", "prio_edf", "hinted") if c in x.sl]
         ref = False
-        for i, a in enumerate(four):
+        for i, a in enumerate(three):
             p.check("%s median %s in 0.83-0.90" % (a, fmt(x.median(a), "%.2f")),
                     in_range(x.median(a), 0.83, 0.90))
             p.check("%s binds: %s" % (a, x.binding(a)), x.binding(a) == "batch")
-            ref = ref or x.binding(a) == "bulk"
-            for b in four[i + 1:]:
+            ref = ref or (x.binding(a) is not None and x.binding(a) != "batch")
+            for b in three[i + 1:]:
                 v = vs(x, b, a)
                 p.check("%s vs %s: %s" % (b, a, v), v == "tie")
                 ref = ref or v in ("higher", "lower")
+        if "edf" in x.sl:
+            p.check("edf median %s in 0.88-0.95" % fmt(x.median("edf"), "%.2f"),
+                    in_range(x.median("edf"), 0.88, 0.95))
+            p.check("edf binds: %s (bulk or batch)" % x.binding("edf"),
+                    x.binding("edf") in ("bulk", "batch"))
+            p.check("edf: bulk and batch near their SLOs together: manual (T2)", None)
+            if "hinted" in x.sl:
+                v = vs(x, "edf", "hinted")
+                p.check("edf vs hinted: %s" % v, v == "higher")
+                ref = ref or v != "higher"
         p.refuted = ref
     ps.append(p.finish())
 
     # P5
-    p = P("P5", "mixed options: prio+promote >= hinted+promote and lower batch p99; edf+cap "
-                "higher than edf")
+    p = P("P5", "mixed options: hinted+promote >= prio+promote (tie band), both >= plain; "
+                "prio+promote bound by bulk, lower batch and higher bulk p99 at 0.85-0.9; +cap "
+                "ties plain but tight's max at 0.9 rises; edf+cap ties edf")
     x, wd = V("mixed"), wds.get("mixed")
-    if x and "prio+promote" in x.sl and "hinted+promote" in x.sl:
-        v = vs(x, "hinted+promote", "prio+promote")
-        p.check("hinted+promote vs prio+promote: %s" % v, v != "higher")
-        p.refuted = v == "higher"
-        for rho in (0.85, 0.9):
-            vv, rr = RU.paired(kind_metric(wd, "base", "prio+promote", "batch", rho, "p99"),
-                               kind_metric(wd, "base", "hinted+promote", "batch", rho, "p99"))
-            if rr:
-                p.check("batch p99 prio+promote vs hinted+promote at %.2f: %s" % (rho, vv),
-                        vv == "lower")
-        if "edf+cap" in x.sl and "edf" in x.sl:
-            v = vs(x, "edf+cap", "edf")
-            p.check("edf+cap vs edf: %s" % v, v == "higher")
+    if x and any(c in x.sl for c in ("prio+promote", "hinted+promote", "prio+cap",
+                                     "hinted+cap", "edf+cap")):
+        ref = False
+        for c in ("prio+cap", "prio+promote", "hinted+cap", "hinted+promote", "edf+cap"):
+            pl = S.plain(c)
+            if c in x.sl and pl in x.sl:
+                v = vs(x, c, pl)
+                want = ("tie",) if "cap" in c else ("tie", "higher")
+                p.check("%s vs %s: %s" % (c, pl, v), v in want)
+                ref = ref or v == "lower" or (c == "edf+cap" and v == "higher")
+        if "prio+promote" in x.sl and "hinted+promote" in x.sl:
+            v = vs(x, "prio+promote", "hinted+promote")
+            p.check("prio+promote vs hinted+promote: %s (tie or lower)" % v, v in ("tie", "lower"))
+            ref = ref or v == "higher"
+            p.check("prio+promote binds: %s" % x.binding("prio+promote"),
+                    x.binding("prio+promote") == "bulk")
+            for rho in (0.85, 0.9):
+                for kind, want in (("batch", "lower"), ("bulk", "higher")):
+                    vv, rr = RU.paired(kind_metric(wd, "base", "prio+promote", kind, rho, "p99"),
+                                       kind_metric(wd, "base", "hinted+promote", kind, rho, "p99"))
+                    if rr:
+                        p.check("%s p99 prio+promote vs hinted+promote at %.2f: %s"
+                                % (kind, rho, vv), vv == want)
+        for c in ("prio+cap", "hinted+cap"):
+            if c not in x.sl or not wd:
+                continue
+            a = med(list(kind_metric(wd, "base", c, "tight", 0.9, "max").values()))
+            b = med(list(kind_metric(wd, "base", S.plain(c), "tight", 0.9, "max").values()))
+            if a is not None and b is not None:
+                p.check("%s tight max at 0.9: %s vs plain %s us (rises)" % (c, fmt(a), fmt(b)),
+                        a > b)
+        p.refuted = ref
     ps.append(p.finish())
 
     # P6
@@ -1604,6 +1739,9 @@ def evaluate_predictions(session, wds, verdicts, kn, pick_rows):
                 p.check("%s vs fifo: %s (median %s, 0.79-0.85)" % (c, v, fmt(x.median(c), "%.2f")),
                         v == "higher" and in_range(x.median(c), 0.79, 0.85))
                 ref = ref or v != "higher"
+        if "hinted" in x.sl and "edf" in x.sl:
+            v = vs(x, "edf", "hinted")
+            p.check("hinted = edf: %s" % v, v == "tie")
         if "hinted+rx" in x.sl:
             v = vs(x, "hinted+rx", "hinted")
             p.check("hinted+rx median %s >= 0.88, vs hinted %s" % (fmt(x.median("hinted+rx"), "%.2f"), v),
@@ -1632,7 +1770,8 @@ def evaluate_predictions(session, wds, verdicts, kn, pick_rows):
     ps.append(p.finish())
 
     # P8
-    p = P("P8", "duration-mislabeled: hinted within 0.03 of duration's, higher than fifo")
+    p = P("P8", "duration-mislabeled: hinted within 0.03 of duration's, higher than fifo; "
+                "options tie hinted")
     x, y = V("duration-mislabeled"), V("duration")
     if x and "hinted" in x.sl and "fifo" in x.sl:
         v = vs(x, "hinted", "fifo")
@@ -1641,6 +1780,10 @@ def evaluate_predictions(session, wds, verdicts, kn, pick_rows):
         if y and "hinted" in y.sl:
             d = abs(x.median("hinted") - y.median("hinted"))
             p.check("|hinted - duration's hinted| = %.2f <= 0.03" % d, d <= 0.03 + 1e-9)
+        for c in ("hinted+cap", "hinted+promote"):
+            if c in x.sl:
+                vv = vs(x, c, "hinted")
+                p.check("%s vs hinted: %s" % (c, vv), vv == "tie")
     ps.append(p.finish())
 
     # P9
@@ -1676,73 +1819,80 @@ def evaluate_predictions(session, wds, verdicts, kn, pick_rows):
     ps.append(p.finish())
 
     # P10
-    p = P("P10", "overload: plain prio/hinted serve HIGH (>= 99%) at 1.1-1.3; HIGH > NORMAL > "
-                 "LOW served; options raise LOW's served fraction and HIGH's p99")
+    p = P("P10", "overload: at 1.1-1.3 every configuration's HIGH and LOW served fractions within "
+                 "10 points of each other and of fifo's; rq_overflow grows throughout")
     wd = wds.get("class")
     if wd and "overload" in wd.variants:
         ref = None
-        for c in ("prio", "hinted"):
-            for rho in (1.1, 1.2, 1.3):
+        for rho in (1.1, 1.2, 1.3):
+            f = class_shares(wd, "overload", "fifo", rho, ("overload",))
+            for c in wd.configs("overload", ("overload",)):
                 sh = class_shares(wd, "overload", c, rho, ("overload",))
-                if not sh or "high" not in sh:
+                if not sh or "high" not in sh or "low" not in sh:
                     continue
-                hi = sh["high"][0]
-                p.check("%s at %.1f: HIGH served %.3f" % (c, rho, hi), hi >= 0.99)
-                if c == "hinted" and rho == 1.1:
-                    ref = hi < 0.99
-                order = [sh.get(k, (None,))[0] for k in CLASS_ORDER]
-                if None not in order:
-                    p.check("%s at %.1f: served HIGH %.3f >= NORMAL %.3f >= LOW %.3f, HIGH > LOW"
-                            % (c, rho, *order), order[0] >= order[1] >= order[2] > -1
-                            and order[0] > order[2])
-                for o in ("cap", "promote"):
-                    co = c + "+" + o
-                    so = class_shares(wd, "overload", co, rho, ("overload",))
-                    if so and "low" in so and "low" in sh:
-                        p.check("%s at %.1f: LOW served %.3f vs plain %.3f" % (
-                            co, rho, so["low"][0], sh["low"][0]), so["low"][0] > sh["low"][0])
-                        a = med(list(kind_metric(wd, "overload", co, "short", rho, "p99", ("overload",)).values()))
-                        b = med(list(kind_metric(wd, "overload", c, "short", rho, "p99", ("overload",)).values()))
-                        if a is not None and b is not None:
-                            p.check("%s at %.1f: short p99 %s vs plain %s" % (co, rho, fmt(a), fmt(b)),
-                                    a > b)
+                hi, lo = sh["high"][0], sh["low"][0]
+                if hi is None or lo is None:
+                    continue
+                txt = "%s at %.1f: served HIGH %.3f, LOW %.3f" % (c, rho, hi, lo)
+                ok = abs(hi - lo) <= 0.10 + 1e-9
+                if c != "fifo" and f.get("high") and f.get("low") and \
+                        f["high"][0] is not None and f["low"][0] is not None:
+                    txt += " (fifo %.3f, %.3f)" % (f["high"][0], f["low"][0])
+                    ok = ok and abs(hi - f["high"][0]) <= 0.10 + 1e-9 and \
+                        abs(lo - f["low"][0]) <= 0.10 + 1e-9
+                p.check(txt, ok)
+                if c == "hinted" and abs(rho - 1.1) < 1e-9:
+                    ref = hi - lo >= 0.10 - 1e-9
+                ov = overflow_at(wd, "overload", c, rho, ("overload",))[0]
+                p.check("%s at %.1f: rq_overflow %s > 0" % (c, rho, fmt(ov)),
+                        None if ov is None else ov > 0)
         p.refuted = ref
     ps.append(p.finish())
 
     # P11
-    p = P("P11", "cores: fifo's class SLO-load rises with cores (2: 0.50-0.60; 8: 0.78-0.88); "
-                 "hinted's paired gain over fifo shrinks 2 -> 8; stolen share rises")
-    meds, gains, stol = {}, {}, {}
-    wd = wds.get("class")
-    for cores, v in CORES_VARIANTS.items():
-        x = V("class", v)
-        if x and "fifo" in x.sl:
-            meds[cores] = x.median("fifo")
-            if "hinted" in x.sl:
-                gains[cores] = med(x.verdict("hinted", "fifo")[1])
-            s = stolen_by_class(wd, v, "fifo") if wd else {}
-            if s:
-                stol[cores] = statistics.mean(t for t, _ in s.values())
-    if len(meds) >= 2:
+    p = P("P11", "cores: fifo's SLO-load on class and mixed rises with cores (2: 0.50-0.60; "
+                 "8: 0.78-0.88); hinted's paired gain over fifo shrinks 2 -> 8; stolen share rises")
+    refs = []
+    for w in ("class", "mixed"):
+        meds, gains, stol = {}, {}, {}
+        wd = wds.get(w)
+        for cores, v in CORES_VARIANTS.items():
+            x = V(w, v)
+            if x and "fifo" in x.sl:
+                meds[cores] = x.median("fifo")
+                if "hinted" in x.sl:
+                    gains[cores] = med(x.verdict("hinted", "fifo")[1])
+                s_ = stolen_by_class(wd, v, "fifo") if wd else {}
+                if s_:
+                    stol[cores] = statistics.mean(t for t, _ in s_.values())
+        if len(meds) < 2:
+            continue
         ks = sorted(meds)
-        rising = all(meds[a] < meds[b] for a, b in zip(ks, ks[1:]))
-        p.check("fifo medians by cores: %s" % ", ".join("%d: %.2f" % (k, meds[k]) for k in ks), rising)
+        rising = all(meds[a_] < meds[b_] for a_, b_ in zip(ks, ks[1:]))
+        p.check("%s fifo medians by cores: %s" % (w, ", ".join("%d: %.2f" % (k, meds[k])
+                                                                for k in ks)), rising)
         if 2 in meds:
-            p.check("2 cores fifo %.2f in 0.50-0.60" % meds[2], in_range(meds[2], 0.50, 0.60))
+            p.check("%s 2 cores fifo %.2f in 0.50-0.60" % (w, meds[2]),
+                    in_range(meds[2], 0.50, 0.60))
         if 8 in meds:
-            p.check("8 cores fifo %.2f in 0.78-0.88" % meds[8], in_range(meds[8], 0.78, 0.88))
+            p.check("%s 8 cores fifo %.2f in 0.78-0.88" % (w, meds[8]),
+                    in_range(meds[8], 0.78, 0.88))
         shrink = None
-        if 2 in gains and 8 in gains and gains[2] and gains[8]:
+        if gains.get(2) and gains.get(8):
             shrink = gains[8] < gains[2]
-            p.check("hinted/fifo gain: %s" % ", ".join("%d: %.3f" % (k, gains[k]) for k in sorted(gains)),
-                    shrink)
+            p.check("%s hinted/fifo gain: %s" % (w, ", ".join("%d: %.3f" % (k, gains[k])
+                                                             for k in sorted(gains))), shrink)
         if len(stol) >= 2:
             ks2 = sorted(stol)
-            p.check("fifo threads stolen at 0.9: %s" % ", ".join("%d: %.1f%%" % (k, stol[k]) for k in ks2),
-                    all(stol[a] < stol[b] for a, b in zip(ks2, ks2[1:])))
-        p.refuted = (not rising) or (shrink is False)
-        if shrink is None and rising:
-            p.refuted = None if not (2 in gains and 8 in gains) else False
+            p.check("%s fifo threads stolen at 0.9: %s" % (w, ", ".join(
+                "%d: %.1f%%" % (k, stol[k]) for k in ks2)),
+                all(stol[a_] < stol[b_] for a_, b_ in zip(ks2, ks2[1:])))
+        if not rising or shrink is False:
+            refs.append(True)
+        else:
+            refs.append(False if shrink is not None else None)
+    if refs:
+        p.refuted = True if True in refs else (None if None in refs else False)
     ps.append(p.finish())
 
     # P12
@@ -1771,32 +1921,40 @@ def evaluate_predictions(session, wds, verdicts, kn, pick_rows):
     ps.append(p.finish())
 
     # P13
-    p = P("P13", "overhead: stock > fifo by >= 2 steps; prio, hinted >= 0.95 x fifo; options "
-                 ">= 0.95 x hinted; 3 classes tie 1; knee per core within 10% from 2 to 8 cores")
+    p = P("P13", "overhead, per core count: stock > fifo by >= 2 steps; prio, hinted >= 0.95 x "
+                 "fifo; options >= 0.95 x hinted; 3 classes tie 1; knee per core within 10% "
+                 "from 2 to 8 cores (or a client bound)")
     if kn and "base" in kn:
-        b = kn["base"]
-        K = {c: k["knee"] for c, k in b["knees"].items()}
         ref = False
-        if K.get("stock") and K.get("fifo"):
-            ok = (K["stock"] - K["fifo"] >= 2 * S.KNEE_STAGE2_STEP and
-                  RU.knee_compare(K["stock"], K["fifo"], b["aa_spread"]) == "different")
-            p.check("stock %s vs fifo %s (A/A spread %s)" % (fmt(K["stock"]), fmt(K["fifo"]),
-                                                            fmt(b["aa_spread"])), ok)
-            ref = ref or not ok
-        for c in ("prio", "hinted"):
-            if K.get(c) and K.get("fifo"):
-                ok = K[c] >= 0.95 * K["fifo"]
-                p.check("%s %s >= 0.95 x fifo %s" % (c, fmt(K[c]), fmt(K["fifo"])), ok)
+        aa = kn["base"]["aa_spread"]
+        for v in sorted(kn, key=variant_key):
+            if v == "3class":
+                continue
+            K = {c: k["knee"] for c, k in kn[v]["knees"].items()}
+            lab = "%d cores%s" % (kn[v]["cores"], " (2 us)" if v.endswith("-2us") else "")
+            if K.get("stock") and K.get("fifo"):
+                ok = (K["stock"] - K["fifo"] >= 2 * S.KNEE_STAGE2_STEP and
+                      RU.knee_compare(K["stock"], K["fifo"], aa) == "different")
+                p.check("%s: stock %s vs fifo %s (A/A spread %s)" % (
+                    lab, fmt(K["stock"]), fmt(K["fifo"]), fmt(aa)), ok)
                 ref = ref or not ok
-        for c in ("hinted+cap", "hinted+promote"):
-            if K.get(c) and K.get("hinted"):
-                ok = K[c] >= 0.95 * K["hinted"]
-                p.check("%s %s >= 0.95 x hinted %s" % (c, fmt(K[c]), fmt(K["hinted"])), ok)
-                ref = ref or not ok
+            for c in ("prio", "hinted"):
+                if K.get(c) and K.get("fifo"):
+                    ok = K[c] >= 0.95 * K["fifo"]
+                    p.check("%s: %s %s >= 0.95 x fifo %s" % (lab, c, fmt(K[c]), fmt(K["fifo"])),
+                            ok)
+                    ref = ref or not ok
+            for c in ("hinted+cap", "hinted+promote"):
+                if K.get(c) and K.get("hinted"):
+                    ok = K[c] >= 0.95 * K["hinted"]
+                    p.check("%s: %s %s >= 0.95 x hinted %s" % (lab, c, fmt(K[c]),
+                                                               fmt(K["hinted"])), ok)
+                    ref = ref or not ok
         if "3class" in kn:
-            a = kn["3class"]["knees"].get("hinted", {}).get("knee")
-            v = RU.knee_compare(a, K.get("hinted"), b["aa_spread"])
-            p.check("3 classes %s vs 1 class %s: %s" % (fmt(a), fmt(K.get("hinted")), v), v == "tie")
+            a_ = kn["3class"]["knees"].get("hinted", {}).get("knee")
+            hb = kn["base"]["knees"].get("hinted", {}).get("knee")
+            v = RU.knee_compare(a_, hb, aa)
+            p.check("3 classes %s vs 1 class %s: %s" % (fmt(a_), fmt(hb), v), v == "tie")
             ref = ref or v == "different"
         for c in ("fifo", "hinted"):
             per = {kn[v]["cores"]: kn[v]["knees"][c]["knee"] / kn[v]["cores"]
@@ -1804,8 +1962,8 @@ def evaluate_predictions(session, wds, verdicts, kn, pick_rows):
                    if v in kn and kn[v]["knees"].get(c, {}).get("knee")}
             if len(per) >= 2:
                 ok = max(per.values()) / min(per.values()) <= 1.10
-                p.check("%s knee per core: %s" % (c, ", ".join("%d: %.0f" % (k, per[k]) for k in sorted(per))),
-                        ok)
+                p.check("%s knee per core: %s" % (c, ", ".join("%d: %.0f" % (k, per[k])
+                                                               for k in sorted(per))), ok)
                 ref = ref or not ok
         p.check("client bound (2 us fallback) applies: manual", None)
         p.refuted = ref
@@ -1929,15 +2087,21 @@ def predict(cal_path=None, quiet=False):
         res.append(("P11", "class fifo wait at rho 0.9, %d cores (pooled)" % cores, "%d" % want,
                     "%.1f" % got, ok))
     mixed = S.load_workload("mixed")
-    got = Q.predictions(mixed, cal, 0.9)["prio"]["bulk"]
-    res.append(("P4", "mixed bulk wait under prio at rho 0.9 (pooled)", "14.5", "%.1f" % got,
-                abs(got - 14.5) <= 0.5))
-    for pooled, lab in ((True, "pooled"), (False, "per core")):
+    for pol in ("prio", "prio_edf", "hinted"):
+        for rho, want in ((0.8, 37), (0.85, 63), (0.9, 120)):
+            got = Q.predictions(mixed, cal, rho)[pol]["batch"]
+            res.append(("P4", "mixed batch mean wait under %s at rho %.2f (pooled)" % (pol, rho),
+                        "%d" % want, "%.1f" % got, abs(got - want) <= 0.03 * want + 0.5))
+    got = Q.predictions(mixed, cal, 0.9)["edf"]["batch"]
+    res.append(("P4", "mixed batch mean wait under edf (relative deadlines) at rho 0.90 "
+                "(pooled): batch last, as under the class-first orders", "120", "%.1f" % got,
+                abs(got - 120) <= 0.03 * 120 + 0.5))
+    for pooled, lab, want in ((True, "pooled", 0.83), (False, "per core", 0.82)):
         ref = Q.predictions(EARLIER_CLASS, cal, 0.9, pooled=pooled)["prio"]["long"]
         r = solve_rho(lambda x: Q.predictions(cls, cal, x, pooled=pooled)["prio"]["batch"], ref)
         res.append(("P1", "rho at which class batch's prio wait equals the earlier NORMAL "
-                    "kind's at 0.9 (%s; earlier wait %.1f us)" % (lab, ref), "~0.87",
-                    fmt(r, "%.3f"), r is not None and abs(r - 0.87) <= 0.01))
+                    "kind's at 0.9 (%s; earlier wait %.1f us)" % (lab, ref), "~%.2f" % want,
+                    fmt(r, "%.3f"), r is not None and abs(r - want) <= 0.01))
     for r in res:
         lines.append("| %s | %s | %s | %s | %s |" % (r[0], r[1], r[2], r[3], "yes" if r[4] else "NO"))
     lines += ["", "## Mean waits per policy and kind (pooled / per core, us)", ""]
