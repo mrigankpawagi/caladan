@@ -11,6 +11,14 @@
   ./run.py class --fake --session t                 # the whole flow on simulated nodes
   ./run.py --calibrate-iters --session cal          # loadgen --calibrate on the server
   ./run.py --write-calibration cal                  # calibration.json from the cal-* sessions
+  ./run.py --plan                                   # DESIGN.md 10's priority items and windows
+  ./run.py --priority 4,5,6 --session main --pair B # those items' variants in order (resumable)
+
+Two pairs: nodes.json "pairs" {"A": {...}, "B": {...}}, chosen by --pair; two
+processes may write one session (lib/results.py locks files and meta.json,
+and each variant being run, so one variant runs on one pair at a time; a
+variant the other pair holds is skipped). The pair is recorded per run and
+cell.
 
 A configuration is '<policy>[+rx][+cap][+promote][#copy]' (policy: fifo,
 prio, prio_edf, hinted, edf) or 'stock' (fifo on a build with
@@ -23,8 +31,8 @@ Phases (each one cell per configuration and repeat):
             restarted (with warm-up) after a failed level; a client-limited
             level is rerun once
   sweep     rho 0.50 ... 1.00 by 0.05 on one server, low to high; restart after
-            a collapse, stop after two collapses in a row
-  overload  rho 1.0, 1.1, 1.2, 1.3, a fresh server per level
+            a collapse, stop after two collapses in a row (runtime_sched_stats 1)
+  overload  rho 1.0, 1.1, 1.2, 1.3, a fresh server per level (runtime_sched_stats 1)
   knee      overhead (8.3): stage 1 (40 k grid, 1 repeat), stage 2 (10 k grid
             F-60k ... F+20k, 5 or 3 repeats, configurations and levels shuffled)
   levels    calibration: the listed rates once, a fresh server per level
@@ -74,6 +82,10 @@ def log(msg):
 
 class HarnessError(RuntimeError):
     pass
+
+
+class FatalCellError(HarnessError):
+    """A harness failure that a retry cannot fix: the cell is not retried."""
 
 
 # ---- code and builds ------------------------------------------------------
@@ -192,9 +204,9 @@ def node_cfg(cfg, role, key, default=None):
     return cfg[role].get(key, cfg.get(key, default))
 
 
-def runtime_config(cfg, role, kthreads, config=None, spec=None):
+def runtime_config(cfg, role, kthreads, config=None, spec=None, stats=False):
     """A runtime config file for the server (with the configuration's policy
-    and options) or the client."""
+    and options, and runtime_sched_stats 1 if stats) or the client."""
     lines = ["host_addr %s" % cfg[role]["ip"],
              "host_netmask %s" % node_cfg(cfg, role, "netmask"),
              "host_gateway %s" % node_cfg(cfg, role, "gateway"),
@@ -208,6 +220,8 @@ def runtime_config(cfg, role, kthreads, config=None, spec=None):
         if policy != S.STOCK:
             lines.append("runtime_sched_policy %s" % policy)
             lines += S.option_lines(spec, opts)
+            if stats:
+                lines.append("runtime_sched_stats 1")
     return "\n".join(lines) + "\n"
 
 
@@ -219,29 +233,56 @@ class Session:
         self.workload, self.sha, self.key = workload, sha, key
         self.dir = os.path.join(out_root, workload, args.session)
         os.makedirs(self.dir, exist_ok=True)
-        self.meta = R.load_meta(self.dir)
-        self.meta.setdefault("session", args.session)
-        self.meta.setdefault("workload", workload)
-        self.meta.setdefault("runs", [])
-        self.meta.setdefault("specs", {})
-        self.meta.setdefault("plans", {})
-        self.meta.setdefault("skew_map", {})
-        self.meta["calibration"] = cal
+        self.meta = {}
         self.server_up = None   # (config, spec id) the running server was started with
+        self.stats_on = False   # the running server has runtime_sched_stats 1
         self.levels_run = 0
+        self.run_id = None
 
-    def save(self):
-        if not self.args.dry_run:
-            R.save_meta(self.dir, self.meta)
+        def init(m):
+            m.setdefault("session", args.session)
+            m.setdefault("workload", workload)
+            for k in ("runs", "specs", "plans", "skew_map"):
+                m.setdefault(k, [] if k == "runs" else {})
+            m["calibration"] = cal
+        self.update_meta(init)
+
+    def update_meta(self, fn):
+        """Changes meta.json by fn(meta), as a read-modify-write under the
+        session lock (another pair's process may write it too)."""
+        if self.args.dry_run:
+            fn(self.meta)
+        else:
+            self.meta = R.update_meta(self.dir, fn)
+
+    def put_meta(self, section, key, value):
+        def fn(m):
+            m.setdefault(section, {})[key] = value
+        self.update_meta(fn)
+
+    def start_run(self, run):
+        self.run_id = run["id"]
+        self.update_meta(lambda m: m.setdefault("runs", []).append(run))
+
+    def update_run(self, **fields):
+        def fn(m):
+            for r in m.get("runs", []):
+                if r.get("id") == self.run_id:
+                    r.update(fields)
+        self.update_meta(fn)
 
     # -- server lifecycle --
     def kill(self):
         parallel(lambda n: n.run(KILL, timeout=60, check=False), self.nodes.distinct())
         self.server_up = None
 
-    def start_server(self, spec, config, warm=True):
+    def start_server(self, spec, config, warm=True, stats=False):
+        """stats: runtime_sched_stats 1 (per-class pick and wait counters,
+        overdue and promoted picks), for the fixed sweeps and overload levels
+        only: its per-pick bookkeeping would distort searches and knees."""
         cfg, nodes = self.cfg, self.nodes
         self.kill()
+        stats = stats and S.build_of(config) != "stock"
         repo = cfg["repo_stock"] if S.build_of(config) == "stock" else cfg["repo"]
 
         def iok(node):
@@ -252,7 +293,8 @@ class Session:
                 IOK_LOG)
             node.wait_for(IOK_LOG, "running dataplane", 60, fail_pattern="PANIC|panic|Error|failed")
         parallel(iok, nodes.distinct())
-        nodes.server.put(runtime_config(cfg, "server", spec["server_kthreads"], config, spec),
+        nodes.server.put(runtime_config(cfg, "server", spec["server_kthreads"], config, spec,
+                                        stats=stats),
                          "/tmp/study_server.config")
         nodes.client.put(runtime_config(cfg, "client", self.client_kthreads(spec)),
                          "/tmp/study_client.config")
@@ -268,6 +310,7 @@ class Session:
         nodes.server.wait_for(SERVER_LOG, "^hints:", 30,
                               fail_pattern="panicked|bad config|Aborted|unknown runtime|PANIC")
         self.server_up = (config, spec["variant"])
+        self.stats_on = stats
         if warm:
             self.client_run(spec, S.rho_to_rps(spec, self.cal, S.WARMUP_RHO) if "rps" not in spec
                             else min(spec["rps"]) // 2, S.WARMUP_S, 0)
@@ -315,7 +358,7 @@ class Session:
                 "variant": spec["variant"], "config": ctx["config"], "repeat": ctx["repeat"],
                 "phase": ctx["phase"], "cell": ctx["cell"], "attempt": ctx["attempt"],
                 "step": step, "try": try_no, "rho": "%.4f" % rho if rho is not None else "",
-                "load_rps": rps, "restarted": int(restarted)}
+                "load_rps": rps, "restarted": int(restarted), "sched_stats": int(self.stats_on)}
         rows = []
         for r in lv["rows"]:
             row = dict(base, **{k: r.get(k) for k in parse.ROW_FIELDS + ["mean", "sent_n",
@@ -358,7 +401,9 @@ class Session:
     def run_search(self, ctx):
         spec = ctx["spec"]
         s = rules.Search()
-        self.start_server(spec, ctx["config"])
+        # searches run without runtime_sched_stats; a smoke level (no
+        # measurement) turns it on to check that the server accepts it
+        self.start_server(spec, ctx["config"], stats=bool(self.args.smoke))
         step, restarted, tries = 0, False, 0
         while (lvl := s.next()) is not None:
             rho = lvl / 100
@@ -379,7 +424,7 @@ class Session:
 
     def run_sweep(self, ctx):
         spec = ctx["spec"]
-        self.start_server(spec, ctx["config"])
+        self.start_server(spec, ctx["config"], stats=True)
         collapses, step, restarted = 0, 0, False
         for rho in S.SWEEP_GRID:
             ev = self.level(ctx, step, rho, S.rho_to_rps(spec, self.cal, rho), restarted=restarted)
@@ -390,25 +435,26 @@ class Session:
                 if collapses >= 2:
                     log("  two collapses in a row: sweep stops")
                     break
-                self.start_server(spec, ctx["config"])
+                self.start_server(spec, ctx["config"], stats=True)
                 restarted = True
             else:
                 collapses = 0
         return {"levels": step}
 
-    def run_fresh_levels(self, ctx, levels, bound_us=None, first_step=0):
+    def run_fresh_levels(self, ctx, levels, bound_us=None, first_step=0, stats=False):
         """A fresh server for every level (overload, knee, calibration)."""
         spec = ctx["spec"]
         evs = []
         for step, (rho, rps) in enumerate(levels, first_step):
-            self.start_server(spec, ctx["config"])
+            self.start_server(spec, ctx["config"], stats=stats)
             evs.append((rps, self.level(ctx, step, rho, rps, restarted=True, bound_us=bound_us,
                                         measure_s=spec.get("measure_s"))))
         return evs
 
     def run_overload(self, ctx):
         spec = ctx["spec"]
-        self.run_fresh_levels(ctx, [(r, S.rho_to_rps(spec, self.cal, r)) for r in S.OVERLOAD_GRID])
+        self.run_fresh_levels(ctx, [(r, S.rho_to_rps(spec, self.cal, r)) for r in S.OVERLOAD_GRID],
+                              stats=True)
         return {"levels": len(S.OVERLOAD_GRID)}
 
     def run_levels(self, ctx):
@@ -477,9 +523,18 @@ class Session:
         if len(connrx) != spec["conns"]:
             raise HarnessError("skew probe: %d of %d connections mapped (needs a loadgen with "
                                "ConnRx output and CONFIG_SCHED_TRACE=y)" % (len(connrx), spec["conns"]))
+        per = {}
+        for k in connrx.values():
+            per[k] = per.get(k, 0) + 1
+        missing = [j for j in range(spec["server_kthreads"]) if not per.get(j)]
+        if missing:
+            # a property of the node pair (e.g. a tap device hashes every
+            # flow to kthread 0): retrying or restarting cannot change it
+            raise FatalCellError("skew: some server kthread gets no connection (kthreads %s; "
+                                 "connections per kthread %s)" % (
+                                     ",".join(map(str, missing)), dict(sorted(per.items()))))
         key = "%s/k%d/c%d" % (spec["variant"], spec["server_kthreads"], spec["conns"])
-        self.meta["skew_map"][key] = {str(i): k for i, k in sorted(connrx.items())}
-        self.save()
+        self.put_meta("skew_map", key, {str(i): k for i, k in sorted(connrx.items())})
         return {"levels": 1, "value": json.dumps(sorted(set(connrx.values())))}
 
     def skew_weights(self, spec):
@@ -514,7 +569,8 @@ class Session:
             row = {"session": self.args.session, "workload": self.workload,
                    "variant": ctx["spec"]["variant"], "config": ctx["config"],
                    "repeat": ctx["repeat"], "phase": ctx["phase"], "cell": ctx["cell"],
-                   "attempt": ctx["attempt"], "started": started}
+                   "attempt": ctx["attempt"], "started": started, "pair": self.args.pair or ""}
+            fatal = False
             try:
                 res = fn(ctx)
                 row.update(status="ok", **res)
@@ -522,6 +578,7 @@ class Session:
                 msg = str(e).strip().splitlines()[0][:300] if str(e).strip() else repr(e)
                 log("  HARNESS ERROR: %s" % msg)
                 row.update(status="error", error=msg)
+                fatal = isinstance(e, FatalCellError)
             finally:
                 try:
                     self.kill()
@@ -534,7 +591,7 @@ class Session:
                 pass
             if not self.args.dry_run:
                 R.append_csv(os.path.join(self.dir, "cells.csv"), [row], R.CELL_FIELDS)
-            if row["status"] == "ok":
+            if row["status"] == "ok" or fatal:
                 return row
         return row
 
@@ -558,7 +615,7 @@ def run_variant(sess, spec, args):
     for c in configs:
         S.parse_config(c)
     variant = spec["variant"]
-    sess.meta["specs"][variant] = spec
+    sess.put_meta("specs", variant, spec)
     done = R.ok_cells(sess.dir) if not args.dry_run else {}
     phases = ["smoke"] if args.smoke else (args.phases.split(",") if args.phases else spec["phases"])
     repeats = 1 if args.smoke else args.repeats
@@ -589,9 +646,8 @@ def run_variant(sess, spec, args):
                 if phase == "knee":
                     continue
                 order = shuffled(configs, seed_of(args.session, spec["id"], variant, rep, phase))
-                sess.meta["plans"]["%s|%d|%s" % (variant, rep, phase)] = {
-                    "seed": seed_of(args.session, spec["id"], variant, rep, phase), "order": order}
-                sess.save()
+                sess.put_meta("plans", "%s|%d|%s" % (variant, rep, phase), {
+                    "seed": seed_of(args.session, spec["id"], variant, rep, phase), "order": order})
                 for c in order:
                     do(ctx(phase, c, rep))
 
@@ -607,8 +663,7 @@ def run_variant(sess, spec, args):
                 extra.append(c)
         if extra:
             log("extra repeats (SLO-load spread > %.2f): %s" % (S.EXTRA_REPEAT_GAP, ", ".join(extra)))
-            sess.meta.setdefault("extra_repeats", {})[variant] = extra
-            sess.save()
+            sess.put_meta("extra_repeats", variant, extra)
             passes(range(repeats, repeats + S.EXTRA_REPEATS))
     if "knee" in phases:
         run_knee(sess, spec, configs, args, ctx, do)
@@ -617,14 +672,28 @@ def run_variant(sess, spec, args):
 def run_knee(sess, spec, configs, args, ctx, do):
     variant = spec["variant"]
     order = shuffled(configs, seed_of(args.session, spec["id"], variant, 0, "knee1"))
-    sess.meta["plans"]["%s|0|knee1" % variant] = {"order": order,
-                                                  "seed": seed_of(args.session, spec["id"], variant, 0, "knee1")}
-    sess.save()
+    sess.put_meta("plans", "%s|0|knee1" % variant, {
+        "order": order, "seed": seed_of(args.session, spec["id"], variant, 0, "knee1")})
     forced = dict(x.split("=") for x in args.knee_f.split(",")) if args.knee_f else {}
+    src = spec.get("knee_f_from")
+    if src and not forced and not args.smoke:
+        # stage 2 around another variant's stage-1 F (3class: the 2-core
+        # hinted F), so this variant runs no stage 1 of its own
+        cells = R.ok_cells(sess.dir) if not args.dry_run else {}
+        for c in configs:
+            r = cells.get(R.cell_id("knee1", src, c, 0))
+            if r and r.get("value"):
+                forced[c] = r["value"]
+            elif args.dry_run:
+                forced[c] = str(rules.stage1_levels(spec)[6])
+        missing = [c for c in configs if c not in forced]
+        if missing:
+            raise HarnessError("knee of variant %s needs variant %s's stage-1 F for %s: run "
+                               "that first, or give --knee-f" % (variant, src, ",".join(missing)))
     f = {}
     for c in order:
         if c in forced:
-            f[c] = int(forced[c])
+            f[c] = int(float(forced[c]))
             continue
         r = do(ctx("knee1", c, 0))
         if r.get("status") == "ok" and r.get("value"):
@@ -632,13 +701,12 @@ def run_knee(sess, spec, configs, args, ctx, do):
     if args.smoke:
         return
     reps = spec.get("knee", {}).get("stage2_repeats", 5)
-    sess.meta.setdefault("knee_f", {})[variant] = f
+    sess.put_meta("knee_f", variant, f)
     for rep in range(reps):
         cells = [(c, l) for c in configs if c in f for l in rules.stage2_levels(f[c])]
         seed = seed_of(args.session, spec["id"], variant, rep, "knee2")
         cells = shuffled(cells, seed)
-        sess.meta["plans"]["%s|%d|knee2" % (variant, rep)] = {"seed": seed, "order": cells}
-        sess.save()
+        sess.put_meta("plans", "%s|%d|knee2" % (variant, rep), {"seed": seed, "order": cells})
         for c, l in cells:
             do(ctx("knee2", c, rep, l))
 
@@ -655,22 +723,35 @@ def calibrate_iters(sess):
     log(out.strip())
 
 
-def write_calibration(session, out_root):
+def write_calibration(session, out_root, path=None):
     """calibration.json from the calibration sessions: iterations per us
     (cal-iters), handler time per service time (cal-handler: Segments svc
     means), stock's light-load p99 (cal-stock: the median over repeats of
-    the all row's p99) and the client's reach per kthread count (cal-client)."""
+    the all row's p99) and the client's reach per kthread count (cal-client).
+
+    A manual iterations-per-us value is kept: if calibration.json has
+    "iters_per_us_manual", iters_per_us is set to it and the measured value
+    only goes to the notes. Warns if a service time's handler time differs
+    from it by more than 10% (iters_per_us and cal-handler disagree: the
+    requests' work is not the service time the workloads name)."""
     import re
     import statistics
-    path = os.path.join(HERE, "calibration.json")
+    path = path or os.path.join(HERE, "calibration.json")
     cal = json.load(open(path)) if os.path.exists(path) else {}
     notes = cal.setdefault("notes", {})
     d = os.path.join(out_root, "cal-iters", session, "iters.out")
     if os.path.exists(d):
         its = [int(m) for m in re.findall(r"(\d+) iterations", open(d).read())]
         if its:
-            cal["iters_per_us"] = statistics.median(its) / 100
+            measured = statistics.median(its) / 100
             notes["iters_per_us"] = "loadgen --calibrate 100 on the server, session %s: %s" % (session, its)
+            if cal.get("iters_per_us_manual"):
+                notes["iters_per_us"] += " (measured %.1f; kept the manual %s)" % (
+                    measured, cal["iters_per_us_manual"])
+            else:
+                cal["iters_per_us"] = measured
+    if cal.get("iters_per_us_manual"):
+        cal["iters_per_us"] = cal["iters_per_us_manual"]
     d = os.path.join(out_root, "cal-handler", session)
     segs = R.valid_rows(d, "segments.csv")
     if segs:
@@ -694,6 +775,12 @@ def write_calibration(session, out_root):
         if rows:
             reach[v[1:]] = {r["load_rps"]: round(rules.fnum(r["sent_rps"]) / float(r["load_rps"]), 4)
                             for r in rows}
+    for s_us, h in sorted((cal.get("handler_us") or {}).items(), key=lambda kv: float(kv[0])):
+        if h and abs(h / float(s_us) - 1) > 0.10:
+            log("WARNING: handler time of the %s us service is %.3f us (%+.0f%%): iters_per_us "
+                "(%s) and cal-handler disagree by more than 10%%; recalibrate (--calibrate-iters) "
+                "or set iters_per_us_manual" % (s_us, h, 100 * (h / float(s_us) - 1),
+                                                cal.get("iters_per_us")))
     if reach:
         cal["client_reach"] = reach
         notes["client_reach"] = "sent / offered per client kthread count and rate, session %s" % session
@@ -704,6 +791,75 @@ def write_calibration(session, out_root):
 
 
 # ---- main -----------------------------------------------------------------
+
+# DESIGN.md 10: the priority order, each item complete on its own, and the
+# windows it is planned for. Calibration (item 1's first part) has its own
+# commands (README.md); pickbench (item 3) runs on the server by hand.
+PRIORITY = {
+    1: [("class", "base"), ("mixed", "base")],
+    2: [("class", "overload")],
+    3: [("overhead", "base")],
+    4: [("class", "cores2"), ("mixed", "cores2"), ("class", "cores8"), ("mixed", "cores8")],
+    5: [("class", "skew")],
+    6: [("deadlines", "base"), ("duration", "base")],
+    7: [("class", "cores6"), ("mixed", "cores6"), ("overhead", "cores4"), ("overhead", "cores8"),
+        ("overhead", "cores6"), ("duration-mislabeled", "base"), ("overhead", "3class")],
+}
+PRIORITY_TITLES = {
+    1: "calibration (separately), class, mixed (9.1 pair-hours)",
+    2: "class overload (0.8)",
+    3: "overhead on 2 cores (3.6; pickbench by hand, 0.3)",
+    4: "cores 2 and 8, class and mixed (4.4)",
+    5: "class skewed (1.4)",
+    6: "deadlines, duration (3.6)",
+    7: "cores 6; overhead on 4, 8, then 6 cores; duration-mislabeled; overhead 3-class (10.6)",
+}
+WINDOWS = [
+    ("window 1", "Dec 1 22:00 - Dec 2 04:00 UTC", {
+        "A": "calibration; item 1's class (./run.py class); item 2 at the end if time is "
+             "left (./run.py class --variant overload)"}),
+    ("window 2", "Dec 2 06:00 - 16:00 UTC", {
+        "A": "cal-handler if the pair is new; --priority 1,2,3 (class and overload are "
+             "skipped if finished)",
+        "B": "cal-handler on the pair; --priority 4,5,6"}),
+    ("window 3", "Dec 3 08:00 - Dec 4 14:00 UTC", {
+        "A": "cal-handler if new; --priority 1,2,3,4,5,6,7 (what is left, in order)",
+        "B": "cal-handler if new; the same command: a variant the other pair is running is "
+             "skipped, so the two pairs share the rest"}),
+]
+
+
+def plan_text():
+    out = ["Priority order (DESIGN.md 10; ./run.py --priority N --pair P --session main):"]
+    for it in sorted(PRIORITY):
+        out.append("  %d  %s" % (it, PRIORITY_TITLES[it]))
+        out.append("       " + ", ".join("%s/%s" % wv for wv in PRIORITY[it]))
+    out.append("Windows:")
+    for name, when, pairs in WINDOWS:
+        out.append("  %s, %s" % (name, when))
+        for p, what in sorted(pairs.items()):
+            out.append("    pair %s: %s" % (p, what))
+    return "\n".join(out)
+
+
+def pair_cfg(cfg, args):
+    """nodes.json for one pair: with a "pairs" map, the chosen entry merged
+    over the top-level keys (repo, port, iokernel_args, ...)."""
+    pairs = cfg.get("pairs")
+    if not pairs:
+        if args.pair:
+            sys.exit("--pair %s: nodes.json has no \"pairs\"" % args.pair)
+        return cfg
+    if not args.pair:
+        if len(pairs) != 1:
+            sys.exit("nodes.json has pairs %s: choose one with --pair" % ", ".join(sorted(pairs)))
+        args.pair = next(iter(pairs))
+    if args.pair not in pairs:
+        sys.exit("--pair %s: nodes.json has %s" % (args.pair, ", ".join(sorted(pairs))))
+    out = {k: v for k, v in cfg.items() if k != "pairs"}
+    out.update(pairs[args.pair])
+    return out
+
 
 FAKE_NODES = {"server": {"ssh": "fake-server", "ip": "10.10.1.1", "nic_pci": "0000:00:00.0"},
               "client": {"ssh": "fake-client", "ip": "10.10.1.2", "nic_pci": "0000:00:00.0"},
@@ -732,18 +888,32 @@ def main():
                     help="--fake: probability a client run fails (harness error)")
     ap.add_argument("--fake-client-limited", type=float, default=0.0)
     ap.add_argument("--fake-stop-after", type=int, default=0, help=argparse.SUPPRESS)
+    ap.add_argument("--fake-tap", action="store_true", help=argparse.SUPPRESS)
     ap.add_argument("--nodes", default=os.path.join(HERE, "nodes.json"))
     ap.add_argument("--calibration", default=os.path.join(HERE, "calibration.json"))
     ap.add_argument("--results", default=os.path.join(HERE, "results"))
     ap.add_argument("--calibrate-iters", action="store_true")
     ap.add_argument("--write-calibration", metavar="SESSION")
+    ap.add_argument("--pair", help="the node pair: an entry of nodes.json's \"pairs\" "
+                    "(merged over its top-level keys); recorded with every run and cell")
+    ap.add_argument("--priority", metavar="ITEMS",
+                    help="run DESIGN.md 10's priority items in order (e.g. 1 or 4,5,6), "
+                    "skipping finished cells and variants another pair is running")
+    ap.add_argument("--plan", action="store_true",
+                    help="print the priority items and the window plan, then exit")
     args = ap.parse_args()
 
-    if args.write_calibration:
-        write_calibration(args.write_calibration, args.results)
+    if args.plan:
+        print(plan_text())
         return
-    if not args.workload and not args.calibrate_iters:
-        ap.error("a workload is required")
+
+    if args.write_calibration:
+        write_calibration(args.write_calibration, args.results, args.calibration)
+        return
+    if not args.workload and not args.calibrate_iters and not args.priority:
+        ap.error("a workload (or --priority) is required")
+    if args.workload and args.priority:
+        ap.error("give a workload or --priority, not both")
     args.session = args.session or (("smoke-" if args.smoke else "") + time.strftime("%Y%m%d-%H%M%S"))
     simulated = args.fake or args.dry_run
     cal = json.load(open(args.calibration)) if os.path.exists(args.calibration) else {}
@@ -754,7 +924,7 @@ def main():
         from lib.fake import FakeNode, FakeWorld
         world = FakeWorld(seed=1,
                           faults=args.fake_faults, client_limited=args.fake_client_limited,
-                          stop_after=args.fake_stop_after)
+                          stop_after=args.fake_stop_after, tap=args.fake_tap)
         cfg = FAKE_NODES
         nodes = Nodes(FakeNode("server", world, echo=args.dry_run),
                       FakeNode("client", world, echo=args.dry_run))
@@ -763,7 +933,7 @@ def main():
         if not cal.get("iters_per_us") and not args.calibrate_iters:
             sys.exit("calibration.json has no iters_per_us: run --calibrate-iters and "
                      "--write-calibration first")
-        cfg = json.load(open(args.nodes))
+        cfg = pair_cfg(json.load(open(args.nodes)), args)
         nodes = Nodes(Node("server", cfg["server"]["ssh"]), Node("client", cfg["client"]["ssh"]))
         sha, key = code_version(check=True)
     out_root = tempfile.mkdtemp(prefix="study-dry-") if args.dry_run else args.results
@@ -780,46 +950,85 @@ def main():
         sess.kill()
         return
 
+    if args.priority:
+        items = [int(x) for x in args.priority.split(",")]
+        for it in items:
+            if it not in PRIORITY:
+                ap.error("--priority: items are %s" % ", ".join(map(str, sorted(PRIORITY))))
+        busy = []
+        for it in items:
+            log("priority item %d: %s" % (it, PRIORITY_TITLES[it]))
+            for w, v in PRIORITY[it]:
+                if not run_workload(args, cfg, nodes, cal, sha, key, out_root, w, [v]):
+                    busy.append("%s/%s" % (w, v))
+        if busy:
+            log("left to the other pair (running there): %s; rerun this command when it is "
+                "done to check that nothing is left" % ", ".join(busy))
+        if args.dry_run:
+            shutil.rmtree(out_root, ignore_errors=True)
+        return
     base = S.load_workload(args.workload)
     variants = (base["variant_names"] if args.variant == "all" else
                 (args.variant or "base").split(","))
-    specs = [S.load_workload(args.workload, v) for v in variants]
+    run_workload(args, cfg, nodes, cal, sha, key, out_root, args.workload, variants)
+
+
+def run_workload(args, cfg, nodes, cal, sha, key, out_root, workload, variants):
+    """Runs the variants of one workload in one session; a variant another
+    process (pair) is running is skipped. Returns False if any was skipped
+    that way."""
+    base = S.load_workload(workload)
+    specs = [S.load_workload(workload, v) for v in variants]
     sess = Session(args, cfg, nodes, cal, base["id"], sha, key, out_root)
     need_stock = any(S.build_of(c) == "stock" for sp in specs
                      for c in (args.configs.split(",") if args.configs else sp["configs"]))
-    run = {"code_sha": sha, "code_key": key, "args": vars(args),
+    run = {"id": "%s-%d-%s" % (time.strftime("%Y%m%dT%H%M%S"), os.getpid(),
+                                "-".join(variants)),
+           "pair": args.pair or "", "code_sha": sha, "code_key": key, "args": vars(args),
+           "variants": variants,
            "nodes": {"server": cfg["server"], "client": cfg["client"],
                      "iokernel_args": cfg.get("iokernel_args")},
            "started": time.strftime("%Y-%m-%dT%H:%M:%S")}
-    sess.meta["runs"].append(run)
-    sess.save()
-    log("%s, session %s, variants %s, code %s (%s)%s" % (
+    sess.start_run(run)
+    log("%s, session %s, variants %s, code %s (%s)%s%s" % (
         base["id"], args.session, ",".join(variants), sha[:10], key,
+        ", pair %s" % args.pair if args.pair else "",
         " [dry run: nothing is written]" if args.dry_run else ""))
     for sp in specs:
         log("  %s: %d kthreads, %d conns, kinds %s, hintmap %s, configs %s, phases %s" % (
             sp["variant"], sp["server_kthreads"], sp["conns"], S.kinds_arg(sp, cal),
             S.hintmap_arg(sp) or "-", ",".join(sp["configs"]), ",".join(sp["phases"])))
     ensure_builds(cfg, nodes, sha, key, need_stock)
-    run["clock"] = {n.name: pin_clock(n, cfg) for n in nodes.distinct()}
-    sess.save()
+    sess.update_run(clock={n.name: pin_clock(n, cfg) for n in nodes.distinct()})
+    skipped, errors = [], []
     try:
         for sp in specs:
-            run_variant(sess, sp, args)
+            try:
+                if args.dry_run:
+                    run_variant(sess, sp, args)
+                    continue
+                with R.variant_lock(sess.dir, sp["variant"], "pair %s" % (args.pair or "-")):
+                    run_variant(sess, sp, args)
+            except R.Busy as e:
+                log("skipping %s/%s: %s" % (base["id"], sp["variant"], e))
+                skipped.append(sp["variant"])
+            except HarnessError as e:
+                log("ERROR, variant %s/%s not run: %s" % (base["id"], sp["variant"], e))
+                errors.append(sp["variant"])
     finally:
         try:
             sess.kill()
         except (RemoteError, subprocess.TimeoutExpired):
             pass
-        run["finished"] = time.strftime("%Y-%m-%dT%H:%M:%S")
-        run["levels"] = sess.levels_run
-        sess.save()
+        sess.update_run(finished=time.strftime("%Y-%m-%dT%H:%M:%S"), levels=sess.levels_run,
+                        skipped=skipped, errors=errors)
     if args.smoke:
         smoke_report(sess)
-    if args.dry_run:
+    if args.dry_run and not args.priority:
         shutil.rmtree(out_root, ignore_errors=True)
     log("done: %s (%d levels)" % (os.path.relpath(sess.dir, HERE) if not args.dry_run else
                                   "dry run", sess.levels_run))
+    return not skipped
 
 
 def smoke_report(sess):
@@ -831,8 +1040,8 @@ def smoke_report(sess):
     waits = R.read_csv(os.path.join(sess.dir, "waits.csv"))
     ctr = R.read_csv(os.path.join(sess.dir, "counters.csv"))
     print("\nsmoke check (%s):" % sess.dir)
-    print("%-26s %-6s %-8s %-6s %-5s %-5s %-5s %s" % ("cell", "status", "sent", "kinds", "segs",
-                                                     "waits", "rx", "p99 per kind"))
+    print("%-26s %-6s %-8s %-6s %-5s %-5s %-5s %-5s %s" % (
+        "cell", "status", "sent", "kinds", "segs", "waits", "rx", "stats", "p99 per kind"))
     problems = 0
     for c in cells:
         rs = [r for r in rows if r["cell"] == c["cell"] and r["attempt"] == c["attempt"]]
@@ -842,11 +1051,19 @@ def smoke_report(sess):
         wt = [r for r in waits if r["cell"] == c["cell"] and r["attempt"] == c["attempt"]]
         rx = [r for r in ctr if r["cell"] == c["cell"] and r["attempt"] == c["attempt"]
               and any(k.startswith("rx_k") and r[k] for k in r)]
-        ok = c["status"] == "ok" and kinds and sg and wt and (rx or c["phase"] == "levels")
+        # runtime_sched_stats 1 (smoke turns it on for every hints build):
+        # the per-class pick counters must be there
+        st = [r for r in ctr if r["cell"] == c["cell"] and r["attempt"] == c["attempt"]
+              and any(r.get(k) not in (None, "", "0") for k in ("pick_high", "pick_normal",
+                                                                "pick_low"))]
+        want_st = c["config"] != "stock" and c["phase"] == "smoke"
+        ok = (c["status"] == "ok" and kinds and sg and wt and (rx or c["phase"] == "levels")
+              and (st or not want_st))
         problems += not ok
-        print("%-26s %-6s %-8s %-6d %-5d %-5d %-5s %s" % (
+        print("%-26s %-6s %-8s %-6d %-5d %-5d %-5s %-5s %s" % (
             c["cell"][:26], c["status"], allr.get("sent_rps", "-"), len(kinds), len(sg), len(wt),
-            "yes" if rx else "NO", " ".join("%s=%s" % (r["group"][5:], r["p99"]) for r in kinds)))
+            "yes" if rx else "NO", "yes" if st else ("NO" if want_st else "-"),
+            " ".join("%s=%s" % (r["group"][5:], r["p99"]) for r in kinds)))
     print("smoke: %s" % ("OK" if not problems else "%d cell(s) incomplete" % problems))
 
 

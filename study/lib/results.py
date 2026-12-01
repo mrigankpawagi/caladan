@@ -13,18 +13,28 @@ results/<workload>/<session>/
   meta.json      code commit, nodes, calibration, plans and seeds, clocks
   raw/<cell>/a<attempt>/<step>-<level>.out   the client's kept output lines
 
+Two run.py processes (two node pairs) may write one session at once, on
+different variants: every write (and every read run.py steers by) holds an
+exclusive lock on <session>/.lock (locked()), meta.json is changed only by
+read-modify-write under it (update_meta()), and each variant being run holds
+<session>/.variant-<variant>.lock (variant_lock()), so one variant is run by
+one process at a time.
+
 Every row carries the cell id and attempt. A cell interrupted mid-way leaves
 rows of an attempt with no cells.csv row; on resume run.py starts a new
 attempt, and the analysis reads only the rows of each cell's last finished
 attempt (valid_rows). Errored attempts stay in the files and are listed.
 """
 
+import contextlib
 import csv
+import fcntl
 import json
 import os
+import threading
 
 BASE_FIELDS = ["session", "workload", "variant", "config", "repeat", "phase", "cell",
-               "attempt", "step", "try", "rho", "load_rps", "restarted"]
+               "attempt", "step", "try", "rho", "load_rps", "restarted", "sched_stats"]
 SUMMARY_FIELDS = BASE_FIELDS + [
     "group", "sent_rps", "resp_rps", "dropped", "sent_n", "answered_n", "adherence",
     "p0", "p50", "p90", "p99", "p999", "p9999", "max", "deadline_met", "mean",
@@ -32,7 +42,63 @@ SUMMARY_FIELDS = BASE_FIELDS + [
     "error"]
 CELL_FIELDS = ["session", "workload", "variant", "config", "repeat", "phase", "cell",
                "attempt", "status", "value", "censor", "binding", "levels", "started",
-               "finished", "error"]
+               "finished", "error", "pair"]
+
+# ---- locking: two run.py processes on one session ------------------------
+
+_LOCKS = {}          # directory -> [fd, depth]
+_LOCKS_MUTEX = threading.RLock()
+
+
+@contextlib.contextmanager
+def locked(d):
+    """An exclusive lock on directory d (reentrant within the process)."""
+    d = os.path.abspath(d)
+    if not os.path.isdir(d):
+        yield
+        return
+    with _LOCKS_MUTEX:
+        ent = _LOCKS.get(d)
+        if ent is None:
+            try:
+                fd = os.open(os.path.join(d, ".lock"), os.O_CREAT | os.O_RDWR, 0o644)
+            except OSError:          # a read-only copy of the results: nothing writes it
+                yield
+                return
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            ent = _LOCKS[d] = [fd, 0]
+        ent[1] += 1
+        try:
+            yield
+        finally:
+            ent[1] -= 1
+            if ent[1] == 0:
+                fcntl.flock(ent[0], fcntl.LOCK_UN)
+                os.close(ent[0])
+                del _LOCKS[d]
+
+
+class Busy(RuntimeError):
+    pass
+
+
+@contextlib.contextmanager
+def variant_lock(d, variant, who=""):
+    """Holds <d>/.variant-<variant>.lock for the block; raises Busy (with the
+    holder's note) if another process holds it."""
+    p = os.path.join(d, ".variant-%s.lock" % variant)
+    fd = os.open(p, os.O_CREAT | os.O_RDWR, 0o644)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            holder = os.pread(fd, 400, 0).decode(errors="replace").strip()
+            raise Busy("variant %s is being run by another process (%s)" % (variant, holder or "?"))
+        os.ftruncate(fd, 0)
+        os.pwrite(fd, ("%s pid %d" % (who, os.getpid())).encode(), 0)
+        yield
+    finally:
+        os.close(fd)
 
 
 def cell_id(phase, variant, config, repeat):
@@ -44,6 +110,11 @@ def append_csv(path, rows, fields=None):
     rewritten with the union of columns, so no value is silently dropped."""
     if not rows:
         return
+    with locked(os.path.dirname(path)):
+        _append_csv(path, rows, fields)
+
+
+def _append_csv(path, rows, fields):
     want = list(fields or [])
     for r in rows:
         want += [k for k in r if k not in want]
@@ -77,8 +148,9 @@ def append_csv(path, rows, fields=None):
 def read_csv(path):
     if not os.path.exists(path):
         return []
-    with open(path, newline="") as f:
-        return list(csv.DictReader(f))
+    with locked(os.path.dirname(path)):
+        with open(path, newline="") as f:
+            return list(csv.DictReader(f))
 
 
 def finished_cells(d):
@@ -127,8 +199,19 @@ def load_meta(d):
 
 def save_meta(d, meta):
     p = os.path.join(d, "meta.json")
-    tmp = p + ".tmp"
-    with open(tmp, "w") as f:
-        json.dump(meta, f, indent=1, sort_keys=True)
-        f.write("\n")
-    os.replace(tmp, p)
+    with locked(d):
+        tmp = p + ".tmp.%d" % os.getpid()
+        with open(tmp, "w") as f:
+            json.dump(meta, f, indent=1, sort_keys=True)
+            f.write("\n")
+        os.replace(tmp, p)
+
+
+def update_meta(d, fn):
+    """Read-modify-write of meta.json under the session lock: fn(meta)
+    changes the dict in place. Returns the new meta."""
+    with locked(d):
+        meta = load_meta(d)
+        fn(meta)
+        save_meta(d, meta)
+        return meta

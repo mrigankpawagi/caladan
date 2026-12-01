@@ -145,6 +145,111 @@ class FakeRunTest(unittest.TestCase):
         self.assertIn("--mode runtime-client", p.stdout)
         self.assertFalse(os.path.exists(self.d("class", "dr")))
 
+    def test_sched_stats_on_sweeps_and_overload_only(self):
+        run("class", "--fake", "--session", "st", "--results", self.res, "--configs",
+            "fifo,hinted+cap", "--repeats", "1")
+        run("class", "--fake", "--variant", "overload", "--session", "st", "--results", self.res,
+            "--configs", "hinted", "--repeats", "1")
+        d = self.d("class", "st")
+        rows = [r for r in R.valid_rows(d, "summary.csv") if r["group"] == "all"]
+        by = collections.defaultdict(set)
+        for r in rows:
+            by[r["phase"]].add(r["sched_stats"])
+        self.assertEqual(by["search"], {"0"})
+        self.assertEqual(by["sweep"], {"1"})
+        self.assertEqual(by["overload"], {"1"})
+        ctr = R.valid_rows(d, "counters.csv")
+        self.assertTrue(all(r["pick_high"] for r in ctr if r["phase"] == "sweep"))
+        self.assertFalse(any(r.get("pick_high") for r in ctr if r["phase"] == "search"))
+        self.assertTrue(all(float(r["rq_overflow"]) > 0 for r in ctr if r["phase"] == "overload"
+                            and float(r["rho"]) >= 1.1))
+        p = run("class", "--dry-run", "--configs", "hinted", "--repeats", "1", "--session", "dr2",
+                "--results", self.res)
+        # one search (no stats), then one sweep (stats)
+        out = p.stdout
+        self.assertLess(out.index("runtime_sched_policy hinted"), out.index("runtime_sched_stats 1"))
+        p = run("overhead", "--dry-run", "--configs", "hinted", "--session", "dr3",
+                "--results", self.res)
+        self.assertNotIn("runtime_sched_stats", p.stdout)
+
+    def test_overload_analysis_p10_and_overflow(self):
+        run("class", "--fake", "--variant", "overload", "--session", "ov", "--results", self.res,
+            "--configs", "fifo,hinted", "--repeats", "1")
+        p = subprocess.run([sys.executable, os.path.join(STUDY, "analyze.py"), "ov",
+                            "--results", self.res, "--plots", os.path.join(self.res, "plots")],
+                           capture_output=True, text=True, timeout=600,
+                           env=dict(os.environ, STUDY_STRICT="1"))
+        self.assertEqual(p.returncode, 0, p.stderr[-3000:])
+        with open(os.path.join(self.res, "class", "ov", "tables-overload.md")) as f:
+            t = f.read()
+        self.assertIn("rq_overflow", t)
+        with open(os.path.join(self.res, "predictions-ov.md")) as f:
+            pr = [l for l in f if l.startswith("| P10 ")][0]
+        self.assertIn("rq_overflow", pr)
+        self.assertIn("hinted at 1.1: served HIGH", pr)
+        # the fake serves HIGH far better than LOW under hinted: P10's refutation
+        self.assertIn("| refuted |", pr)
+
+    def test_skew_probe_fails_fast(self):
+        p = run("class", "--fake", "--fake-tap", "--variant", "skew", "--session", "tap",
+                "--results", self.res, "--repeats", "1")
+        self.assertIn("skew: some server kthread gets no connection", p.stdout)
+        cells = R.read_csv(os.path.join(self.d("class", "tap"), "cells.csv"))
+        self.assertEqual([c["cell"] for c in cells], ["probe:skew:fifo:r0"])   # one attempt
+
+    def test_two_pairs_in_parallel(self):
+        args = ["--priority", "6", "--fake", "--session", "par", "--results", self.res,
+                "--repeats", "1", "--phases", "search"]
+        procs = [subprocess.Popen([sys.executable, os.path.join(STUDY, "run.py")] + args +
+                                  ["--pair", pair], stdout=subprocess.PIPE,
+                                  stderr=subprocess.STDOUT, text=True) for pair in ("A", "B")]
+        outs = [pr.communicate(timeout=600)[0] for pr in procs]
+        self.assertEqual([pr.returncode for pr in procs], [0, 0], outs)
+        for w in ("deadlines", "duration"):
+            d = self.d(w, "par")
+            ok = R.ok_cells(d)
+            self.assertEqual(len(ok), len(S.load_workload(w)["configs"]), w)
+            pairs = {c["pair"] for c in ok.values()}
+            self.assertEqual(len(pairs), 1, (w, pairs))       # one variant, one pair
+            meta = R.load_meta(d)
+            self.assertTrue(all(r.get("finished") for r in meta["runs"]))
+            self.assertIn("base|0|search", meta["plans"])
+        # rerunning resumes: nothing left to do
+        p = run(*args, "--pair", "A")
+        self.assertNotIn("(attempt", p.stdout)
+
+    def test_knee_f_from_base(self):
+        p = run("overhead", "--dry-run", "--variant", "3class", "--session", "k3",
+                "--results", self.res)
+        self.assertIn("knee2:3class:hinted:r0", p.stdout)
+        self.assertNotIn("knee1:3class", p.stdout)
+        p = run("overhead", "--fake", "--variant", "3class", "--session", "k3",
+                "--results", self.res, ok=False)
+        self.assertIn("needs variant base's stage-1 F", p.stdout)
+
+    def test_write_calibration_keeps_manual_iters(self):
+        import json
+        cal = os.path.join(self.res, "cal.json")
+        with open(cal, "w") as f:
+            json.dump({"iters_per_us": 1.0, "iters_per_us_manual": 300.0}, f)
+        d = os.path.join(self.res, "cal-iters", "c")
+        os.makedirs(d)
+        with open(os.path.join(d, "iters.out"), "w") as f:
+            f.write("100 us: 33000 iterations\n")
+        hd = os.path.join(self.res, "cal-handler", "c")
+        os.makedirs(hd)
+        R.append_csv(os.path.join(hd, "cells.csv"), [{"cell": "levels:base:fifo:r0", "attempt": 1,
+                                                      "status": "ok"}])
+        R.append_csv(os.path.join(hd, "segments.csv"), [
+            {"cell": "levels:base:fifo:r0", "attempt": 1, "group": "kind:s5", "part": "mean",
+             "svc": "6.0"}])
+        p = run("--write-calibration", "c", "--results", self.res, "--calibration", cal)
+        with open(cal) as f:
+            got = json.load(f)
+        self.assertEqual(got["iters_per_us"], 300.0)
+        self.assertIn("measured 330.0", got["notes"]["iters_per_us"])
+        self.assertIn("WARNING: handler time of the 5 us service", p.stdout)
+
     def test_extra_repeats(self):
         d = self.d("duration", "x")
         os.makedirs(d)

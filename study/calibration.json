@@ -1,10 +1,11 @@
 {
- "_note": "Filled by ./run.py --write-calibration <session> from the calibration sessions (README.md, Calibration); null = not measured yet. run.py refuses real runs without iters_per_us, the knee without stock_light_p99_us.",
+ "_note": "Filled by ./run.py --write-calibration <session> from the calibration sessions (README.md, Calibration); null = not measured yet. run.py refuses real runs without iters_per_us, the knee without stock_light_p99_us. iters_per_us_manual (a number) overrides the measured iters_per_us, which --write-calibration then only records in notes.",
  "client_kthreads": null,
  "client_reach": {},
  "fakework": "sqrt",
  "handler_us": {},
  "iters_per_us": null,
+ "iters_per_us_manual": null,
  "notes": {},
  "stock_light_p99_us": null
 }

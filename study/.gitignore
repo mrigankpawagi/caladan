@@ -4,3 +4,6 @@ results/*/*/raw/
 results/*/smoke-*/
 pickbench/pickbench
 pickbench/pickbench-options
+results/*/*/.lock
+results/*/*/.variant-*.lock
+calibration-*.json

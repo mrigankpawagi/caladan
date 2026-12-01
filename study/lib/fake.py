@@ -30,7 +30,7 @@ class FakeWorld:
     """State shared by the fake server and client nodes."""
 
     def __init__(self, seed=0, faults=0.0, client_limited=0.0, client_max_rps=8e6,
-                 stop_after=0):
+                 stop_after=0, tap=False):
         self.files = {}
         self.iok = set()
         self.server = None         # parsed server config while the server runs
@@ -43,6 +43,7 @@ class FakeWorld:
         self.log = []
         self.stop_after = stop_after   # simulate an interruption after this many client runs
         self.client_runs = 0
+        self.tap = tap                 # every flow lands on server kthread 0 (a tap device)
 
 
 class FakeNode:
@@ -163,6 +164,8 @@ def _parse_config(text):
             cfg["opts"].add("cap")
         elif f[0].startswith("runtime_sched_promote"):
             cfg["opts"].add("promote")
+        elif f[0] == "runtime_sched_stats":
+            cfg["stats"] = f[1] == "1"
     return cfg
 
 
@@ -261,18 +264,32 @@ def _synth_output(rng, srv, kinds, hint, rps, conns, weights, world):
         "kind:%s=%d/%d" % (n, counts[n][0], counts[n][1]) for n in sorted(counts))))
     out += sorted(segs) + sorted(waits)
     # requests per server RX kthread: connection i goes to (i * 7 + 3) % k
+    rx_of = (lambda i: 0) if world.tap else (lambda i: (i * 7 + 3) % k)
     perk = [0.0] * k
     for i in range(conns):
-        perk[(i * 7 + 3) % k] += weights[i]
+        perk[rx_of(i)] += weights[i]
     tw = sum(perk)
     out.append("RxKthreads: " + " ".join("%d=%d" % (j, int(tot_ans * perk[j] / tw)) for j in range(k)))
-    out.append("ConnRx: " + " ".join("%d=%d" % (i, (i * 7 + 3) % k) for i in range(conns)))
+    out.append("ConnRx: " + " ".join("%d=%d" % (i, rx_of(i)) for i in range(conns)))
     tsc = int(2.4e9 * 4)
     busy = int(tsc * k * min(1.0, rho))
+    # overload: the 32-slot rings fill and threads wait in the overflow list
+    ovf = int(tot_sent * max(0.0, rho - 0.95) * 4)
+    stats = ""
+    if srv.get("stats"):
+        picks = {1: 0, 2: 0, 3: 0}
+        for n in svc:
+            picks[cls(n)] += counts[n][1]
+        stats = (" pick_high=%d pick_normal=%d pick_low=%d pick_softirq=%d pick_calls=%d "
+                 "pick_cycles=%d pick_overdue=%d pick_promoted=%d"
+                 % (picks[1], picks[2], picks[3], tot_ans // 2, tot_ans, tot_ans * 60,
+                    tot_ans // 50 if "cap" in srv["opts"] else 0,
+                    tot_ans // 40 if "promote" in srv["opts"] else 0))
     out.append("RtStats: cycles_per_us=2400 program_cycles=%d sched_cycles=%d tsc=%d "
-               "threads_stolen=%d softirqs_stolen=%d softirqs_local=%d rx_packets=%d drops=0"
+               "threads_stolen=%d softirqs_stolen=%d softirqs_local=%d rx_packets=%d drops=0 "
+               "rq_overflow=%d hinted_overflow=%d%s"
                % (int(busy * 0.85), int(busy * 0.15), tsc, tot_ans // 10, tot_ans // 3,
-                  tot_ans // 2, tot_ans))
+                  tot_ans // 2, tot_ans, ovf, 0 if srv.get("stock") else ovf, stats))
     if sent_frac < 0.95:
         out.append("Aborting: schedule adherance is low - the client is saturating.")
     out.append("CLIENT_EXIT=0")

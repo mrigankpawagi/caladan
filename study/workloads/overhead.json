@@ -230,7 +230,9 @@
     "expected_per_core_rps": 650000,
     "stage2_repeats": 5
    },
-   "aa_pairs": []
+   "aa_pairs": [],
+   "knee_f_from": "base",
+   "_knee": "stage 2 only, around the 2-core hinted stage-1 F of the base variant (DESIGN.md 10: 3-class, hinted, stage 2)"
   }
  }
 }
