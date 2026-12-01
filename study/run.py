@@ -862,37 +862,58 @@ def calibrate_iters(sess):
 
 
 def needed_client_rps(cal):
-    """The highest rate the priority items ask of the client: rho 1.3 (the
-    overload grid's top) on the search/sweep/overload variants, and 1.2 x
-    the expected knee on the knee variants (DESIGN.md 8.3 step 4)."""
-    need = 0.0
+    """The highest rates the priority items ask of the client: (searches,
+    sweeps and overload: rho 1.3 at most; knees: 1.2 x the expected knee,
+    DESIGN.md 8.3 step 4)."""
+    main = knee = 0.0
     for it in sorted(PRIORITY):
         for w, v in PRIORITY[it]:
             sp = S.load_workload(w, v)
             if "knee" in sp["phases"]:
                 k = sp.get("knee", {}).get("expected_per_core_rps", 650000)
-                need = max(need, 1.2 * k * sp["server_kthreads"])
+                knee = max(knee, 1.2 * k * sp["server_kthreads"])
             else:
                 top = max(S.OVERLOAD_GRID) if "overload" in sp["phases"] else 1.0
-                need = max(need, S.rho_to_rps(sp, cal, top))
-    return need
+                main = max(main, S.rho_to_rps(sp, cal, top))
+    return main, knee
 
 
 def choose_client_kthreads(cal):
     """The fewest client kthreads whose calibration run sent >= 97% of the
-    offered rate at the lowest tested rate >= the highest rate needed (or
-    the highest tested rate). None if no count reaches it."""
+    offered rate at the lowest tested rate >= the highest rate needed (the
+    highest tested rate if none is that high): first for every workload
+    including the knees; if no count reaches the knees' rate, the count with
+    the best reach at the highest tested rate (the knee then may be
+    client-limited: DESIGN.md 8.3 step 4). Returns (kthreads, why)."""
     reach = cal.get("client_reach") or {}
     if not reach:
         return None, "no client_reach"
-    need = needed_client_rps(cal)
-    for k in sorted(reach, key=int):
+    main, knee = needed_client_rps(cal)
+
+    def at(k, need):
         rates = sorted(reach[k], key=float)
-        at = next((r for r in rates if float(r) >= need), rates[-1])
-        if reach[k][at] >= S.CLIENT_LIMIT_FRAC:
-            return int(k), "highest rate needed %.0f rps; %s kthreads sent %.1f%% of %s rps" % (
-                need, k, 100 * reach[k][at], at)
-    return None, "no client kthread count sends %.0f%% of %.0f rps" % (100 * S.CLIENT_LIMIT_FRAC, need)
+        r = next((r for r in rates if float(r) >= need), rates[-1])
+        return r, reach[k][r]
+    ks = sorted(reach, key=int)
+    for need, what in ((max(main, knee), "every workload"), (main, "searches, sweeps, overload")):
+        for k in ks:
+            r, v = at(k, need)
+            if v >= S.CLIENT_LIMIT_FRAC:
+                why = "%s: highest rate needed %.0f rps; %s kthreads sent %.1f%% of %s rps" % (
+                    what, need, k, 100 * v, r)
+                if need < knee:
+                    best = max(ks, key=lambda k2: (at(k2, knee)[1], -int(k2)))
+                    if int(best) > int(k):
+                        k = best
+                    why += ("; no count reaches the knees' %.0f rps: %s kthreads (best reach), "
+                            "the knee may be client-limited (DESIGN.md 8.3 step 4)" % (knee, k))
+                    log("WARNING: client_kthreads: " + why)
+                return int(k), why
+    best = max(ks, key=lambda k2: (at(k2, main)[1], -int(k2)))
+    why = ("no client kthread count sends %.0f%% of %.0f rps: %s kthreads (best reach); runs at "
+           "the top rates may be client-limited" % (100 * S.CLIENT_LIMIT_FRAC, main, best))
+    log("WARNING: client_kthreads: " + why)
+    return int(best), why
 
 
 def write_calibration(session, out_root, path=None):
