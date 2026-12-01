@@ -432,7 +432,7 @@ def main(argv=None):
         return 130
     say("finished in %.1f h" % ((time.time() - t0) / 3600))
     if left:
-        say("NOT COMPLETE: work left on %s after two rounds (errors; see %s): rerun the same "
+        say("NOT COMPLETE: work left on %s after three rounds (errors; see %s): rerun the same "
             "command" % (",".join(left), os.path.relpath(r.logs)))
         return 3
     say("complete: data in %s; figures: ./make_figures.sh %s%s" % (

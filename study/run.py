@@ -851,11 +851,22 @@ def run_knee(sess, spec, configs, args, ctx, do):
 
 # ---- calibration ----------------------------------------------------------
 
+CALIBRATE_US, CALIBRATE_RUNS = 10, 5
+
+
 def calibrate_iters(sess):
-    out = sess.nodes.server.run("cd %s && ./%s --calibrate 100 --fakework %s --config "
-                                "/tmp/study_server.config 2>&1 | grep iterations" % (
-                                    sess.cfg["repo"], LOADGEN, sess.cal.get("fakework", "sqrt")),
-                                timeout=120, check=False)
+    """loadgen --calibrate on one thread (--conns 1), CALIBRATE_RUNS times.
+    By default loadgen calibrates on 10 threads at once; on the config's one
+    kthread they time each other's work: a VM rehearsal measured 60-74
+    iterations per us that way, against 465 on one thread, which matches
+    cal-handler's handler times. A 10 us target: the calibration counts
+    down one iteration at a time from the doubling's overshoot, and at
+    100 us one thread takes minutes."""
+    out = sess.nodes.server.run(
+        "cd %s && for i in $(seq %d); do ./%s --calibrate %d --conns 1 --fakework %s --config "
+        "/tmp/study_server.config 2>&1 | grep iterations; done" % (
+            sess.cfg["repo"], CALIBRATE_RUNS, LOADGEN, CALIBRATE_US,
+            sess.cal.get("fakework", "sqrt")), timeout=600, check=False)
     with open(os.path.join(sess.dir, "iters.out"), "w") as f:
         f.write(out)
     log(out.strip())
@@ -937,10 +948,12 @@ def write_calibration(session, out_root, path=None):
     notes = cal.setdefault("notes", {})
     d = os.path.join(out_root, session, "cal-iters", "iters.out")
     if os.path.exists(d):
-        its = [int(m) for m in re.findall(r"(\d+) iterations", open(d).read())]
+        found = re.findall(r"(\d+) us: (\d+) iterations", open(d).read())
+        its = [int(n) for _, n in found]
         if its:
-            measured = statistics.median(its) / 100
-            notes["iters_per_us"] = "loadgen --calibrate 100 on the server, session %s: %s" % (session, its)
+            measured = statistics.median([int(n) / int(us) for us, n in found])
+            notes["iters_per_us"] = "loadgen --calibrate %s --conns 1 on the server, session %s: %s" % (
+                found[0][0], session, its)
             if cal.get("iters_per_us_manual"):
                 notes["iters_per_us"] += " (measured %.1f; kept the manual %s)" % (
                     measured, cal["iters_per_us_manual"])
