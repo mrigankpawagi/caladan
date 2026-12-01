@@ -18,6 +18,11 @@
         recomputes DESIGN.md section 9's model numbers (lib/queueing.py) and
         compares them with the numbers DESIGN.md states;
         results/model-predictions.md
+  ./analyze.py --simulate [WORKLOAD ...] [--sim-n N] [--cal FILE]
+        the discrete-event simulation of lib/sim.py (tails, options, edf with
+        absolute deadlines) for every configuration of the named workloads
+        (default: class, mixed, deadlines, duration, duration-mislabeled),
+        against the numbers DESIGN.md section 9 cites; results/model-sim.md
   ./analyze.py --pickbench FILE.csv
         plots/pickbench.png (F7) and results/pickbench.md
 
@@ -57,6 +62,8 @@ sys.path.insert(0, HERE)
 from lib import queueing as Q  # noqa: E402
 from lib import results as R  # noqa: E402
 from lib import rules as RU  # noqa: E402
+from lib import sim as SIM  # noqa: E402
+from lib import sim_report as SIMR  # noqa: E402
 from lib import spec as S  # noqa: E402
 
 RESULTS = os.environ.get("STUDY_RESULTS") or os.path.join(HERE, "results")
@@ -1952,6 +1959,19 @@ def predict(cal_path=None, quiet=False):
     return res
 
 
+def simulate(workloads=None, cal_path=None, n=None, quiet=False):
+    """results/model-sim.md (lib/sim_report.py)."""
+    cal = load_calibration(None, cal_path)
+    for w in workloads or []:
+        if w not in SIMR.WORKLOADS:
+            sys.exit("--simulate: no simulation for %s (has: %s)" % (w, ", ".join(SIMR.WORKLOADS)))
+    lines, checks = SIMR.report(workloads or None, cal, n or SIM.N_REQUESTS,
+                                os.path.join(RESULTS, "model-sim.md"))
+    if not quiet:
+        print("\n".join(lines))
+    return checks
+
+
 # ---- driver ---------------------------------------------------------------
 
 def analyze_session(session, workloads=None, pick_csv=None):
@@ -1993,6 +2013,9 @@ def main(argv=None):
     ap.add_argument("--workload", action="append")
     ap.add_argument("--knee", action="store_true")
     ap.add_argument("--predict", action="store_true")
+    ap.add_argument("--simulate", nargs="*", metavar="WORKLOAD")
+    ap.add_argument("--sim-n", type=int, help="requests per simulated level (default: those "
+                    "arriving in the harness's %d s level)" % S.LEVEL_MEASURE_S)
     ap.add_argument("--cal")
     ap.add_argument("--pickbench", metavar="CSV")
     ap.add_argument("--pickbench-csv")
@@ -2005,6 +2028,9 @@ def main(argv=None):
         PLOTS = a.plots
     if a.predict:
         predict(a.cal)
+        return
+    if a.simulate is not None:
+        simulate(a.simulate, a.cal, a.sim_n)
         return
     if a.pickbench:
         pickbench(a.pickbench)
