@@ -90,4 +90,66 @@ They do not change the pre-registered verdicts; they are reported next to them.
 
 ## Results
 
-(After the runs.)
+**Completed:** every pre-registered run (W2b; W1 stages 1 and 2; W3) and both post-hoc W1 follow-ups (amendment 2). Nothing was skipped; no run failed in the harness. Node hp021: Intel Xeon E5-2640 v4, kernel 5.15.0-203, ConnectX-4 Lx firmware 14.32.1010, gcc 11.4.0, rustc 1.102.0-nightly (2026-11-29); clock read back at 2.4 GHz with the performance governor and no turbo (each `meta.json`).
+
+**Timeline (local time, UTC−5).** Pre-registration committed at 17:50:02 (bb341d7), amendment 1 at 17:52:58 (e9fd62a); a first launch of the W2b session was stopped while still building, before any level ran. First measured level: 17:54:02. W2b 17:53–18:19 (new = e9fd62a); W1 stage 1 18:19–19:05 (e9fd62a), stage 2 19:06–19:20 (b2d70cd); W3 19:20–19:33 (b2d70cd); amendment 2 committed at 19:33:54 (a2fbf97); post-hoc W1 19:33–19:50 (a2fbf97). The new commits differ only in `study/`; the runtime, IOKernel and loadgen built from them are the same source. Old = 699fc28 throughout. While an `old:` run was in progress, the running IOKernel, server and client were confirmed to be the binaries in `~/caladan-old`.
+
+### Verdicts against the prediction
+
+| workload | pair | primary (cells) | secondary | verdict |
+|---|---|---|---|---|
+| W2b | fifo | 22 tie, 2 inconclusive | SLO-load tie (1.007, 1.001, 1.008); p99/SLO at 0.9 tie (0.977, 0.997, 0.997) | **tie** (2 inconclusive cells) |
+| W2b | prio | 22 tie, 2 inconclusive | tie-break tie (0.988, 0.988, 1.000); same for the secondary | **tie** (2 inconclusive cells) |
+| W2b | hinted | 23 tie, 1 inconclusive | tie-break tie (0.988, 1.000, 1.012) | **tie** (1 inconclusive cell) |
+| W2b | hinted+rx | 20 tie, 4 inconclusive | tie-break tie (1.000, 1.000, 1.000) | **tie** (4 inconclusive cells) |
+| W3 | prio_edf | 23 tie, 1 inconclusive | SLO-load tie (0.999, 1.000, 1.003); p99/SLO at 0.9 tie (1.000, 1.000, 1.000) | **tie** (1 inconclusive cell) |
+| W3 | hinted | 24 tie | SLO-load tie (1.000, 0.997, 1.000); p99/SLO at 0.9 tie (1.000, 1.000, 1.000) | **tie** |
+| W1 | fifo | knee new 1.24 M, old 1.22 M (+20 k, +1.6%) | – | **different (new higher)** by the pre-registered rule |
+| W1 | hinted | knee new 1.18 M, old 1.18 M | – | **tie** |
+
+- **No W2b or W3 cell was called different.** Of 144 primary cells (96 on W2b, 48 on W3), 134 are ties and 10 inconclusive. Every secondary comparison is a tie. Per-repeat ratios new/old range 0.88–1.09 for p99 and 0.94–1.03 for mean latency; the ratio of medians ranges 0.96–1.05 for p99 and 0.98–1.01 for the mean. On this part, the prediction holds.
+- **The 10 inconclusive cells** are all p99 cells, except one (W2b `hinted+rx`, long, ρ = 0.9, mean: 0.944, 1.027, 1.025). Eight are W2b's unscored long kind at ρ ≥ 0.8 (fifo at 0.8, `prio` at 0.85 and 0.9, `hinted` at 0.9, `hinted+rx` at 0.8, 0.85 and 0.9 twice). One is W2b fifo's short kind at 0.8. One is W3 `prio_edf`'s loose kind at 0.9. Six have ratios on both sides of 1. Four do not:
+  - W2b fifo, short and long p99 at ρ = 0.8: all below 1 (0.986, 0.986, 0.921 and 0.990, 0.990, 0.944);
+  - W2b `hinted`, long p99 at 0.9: all above 1 (1.012, 1.083, 1.034);
+  - W3 `prio_edf`, loose p99 at 0.9: all above 1 (1.026, 1.028, 1.068).
+
+  All are within the range of v2's A/A per-repeat ratios at ρ = 0.9 (0.80–1.11).
+- **Throughput:** in every run of W2b and W3, old and new, every request sent was answered; the client sent 98.7–99.6% of the offered rate (medians per level 98.9–99.5%), with no difference between old and new ([w2b](results/w2b-hol-class/recheck/recheck.md), [w3](results/w3-deadlines/recheck/recheck.md)).
+- **W1 fifo: the prediction fails by the pre-registered rule,** and the difference favours the new code. It rests on single collapsed runs: near the knee, W1 runs either pass or collapse to millisecond latency with requests unanswered. `old:fifo` passed each of 1.23, 1.24 and 1.25 M in one of its two repeats and collapsed in the other; `fifo` passed 1.23 and 1.24 M in both and collapsed at 1.25 M in both. ([knee](results/w1-overhead/recheck/knee.md), [recheck](results/w1-overhead/recheck/recheck.md))
+- **W1 hinted:** a tie at 1.18 M. Both configurations had one collapsed run at 1.14 M in stage 1, so README's bracket rule sent stage 2 to 1.11–1.13 M, below the knee; this procedure could not refine the knee between 1.18 and 1.22 M. That prompted amendment 2.
+
+### Post hoc (amendment 2): two more W1 repeats per pair, session `recheck-posthoc`
+
+| pair | levels | new | old | knee new / old | by the W1 rule |
+|---|---|---|---|---|---|
+| hinted | 1.19 / 1.20 / 1.21 M | 1/2, 2/2, 1/2 | 1/2, 2/2, 1/2 | 1.20 M / 1.20 M | tie |
+| fifo | 1.22 / 1.23 / 1.24 / 1.25 M | 2/2, 2/2, 2/2, 1/2 | 2/2, 1/2, 2/2, 1/2 | 1.24 M / 1.24 M | tie |
+
+(cells: repeats passing / run; [knee](results/w1-overhead/recheck-posthoc/knee.md), [recheck](results/w1-overhead/recheck-posthoc/recheck.md)). In the post-hoc session, both pairs tie. Pooling both sessions' four repeats of fifo at 1.23–1.25 M (descriptive): the new code passed 9 of 12 runs, the old 7 of 12. The pre-registered "different" for W1 fifo therefore reflects where single collapses fell in two repeats. It does not show the old code having lower capacity, and it certainly does not show the new code costing capacity. One 10 k step is the noise REPORT states for W1. With two repeats per level, that bound is not reliable either: a knee can move by two steps on one collapse.
+
+### Outcome
+
+- **W2b and W3:** tie, as predicted. No primary or secondary comparison differs between the measured code and the current code. The effect of the review fixes on these workloads is within ±5% per repeat at every level for every kind's mean latency, and for p99 except at the 10 cells above, which are inconclusive and within v2's A/A noise.
+- **W1:** hinted ties. Fifo is called different (new +1.6%) by the pre-registered rule; the post-hoc repeats tie, and the pooled runs show single collapses, not a shift.
+- REPORT's claim that the later changes' effect is "nil or tiny" is supported for W2b and W3. For W1 there is no sign of a cost: the only difference called favours the new code, and it is not robust.
+
+### Descriptive: against the v2 session (hp070; not part of the test)
+
+| workload | config | v2 | new (hp021) | old (hp021) |
+|---|---|---|---|---|
+| W2b | fifo: SLO-load / p99/SLO at 0.9 | 0.72 / 3.49 | 0.72 / 3.41 | 0.72 / 3.49 |
+| W2b | prio | ≥ 0.90 / 0.84 | ≥ 0.90 / 0.84 | ≥ 0.90 / 0.85 |
+| W2b | hinted | ≥ 0.90 / 0.84 | ≥ 0.90 / 0.85 | ≥ 0.90 / 0.85 |
+| W2b | hinted+rx | ≥ 0.90 / 0.60 | ≥ 0.90 / 0.60 | ≥ 0.90 / 0.60 |
+| W3 | prio_edf | 0.82 / 1.28 | 0.82 / 1.28 | 0.82 / 1.28 |
+| W3 | hinted | 0.82 / 1.28 | 0.82 / 1.28 | 0.82 / 1.28 |
+| W1 | fifo knee | 1.25 M | 1.24 M (post hoc 1.24 M) | 1.22 M (post hoc 1.24 M) |
+| W1 | hinted knee | 1.19 M | 1.18 M (post hoc 1.20 M) | 1.18 M (post hoc 1.20 M) |
+
+The second node reproduces v2's medians within 0.01 on every W2b and W3 entry except fifo's overload ratio on W2b (3.41 new, 3.49 old, 3.49 in v2). It reproduces the W1 knees within 1–3 steps.
+
+### Files
+
+- `results/w2b-hol-class/recheck/`, `results/w3-deadlines/recheck/`: `recheck.md` (this comparison, by `./v2.py --recheck <workload> recheck`), plus `tables.md`, `perkind.md` and `plots/v2-<workload>-recheck.png` (`./v2.py <workload> recheck`, every configuration, old ones prefixed `old:`).
+- `results/w1-overhead/recheck/`, `results/w1-overhead/recheck-posthoc/`: `knee.md` (`./v2.py --knee`) and `recheck.md`.
+- Each session's `summary.csv`, `segments.csv`, `counters.csv` and `meta.json` are committed. `raw/` is not committed: it is kept, with the harness logs, in the study's local backup (`caladan-study-backup-2026-11-30/recheck-xl170/`).

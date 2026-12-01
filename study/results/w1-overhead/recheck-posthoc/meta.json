@@ -1,0 +1,96 @@
+{
+ "runs": [
+  {
+   "code_sha": "a2fbf970d21ffd74eb95eea9a7325ddd7d2f9059",
+   "old_sha": "699fc2828cfb3a9aab80757d3e5c7d082792b8ca",
+   "mode": "hints",
+   "variant": null,
+   "stats": "off",
+   "policies": [
+    "hinted",
+    "old:hinted"
+   ],
+   "repeats": 2,
+   "order": [
+    "old:hinted",
+    "hinted",
+    "old:hinted",
+    "hinted"
+   ],
+   "clock": "performance\n1\n      1 cpu MHz\t\t: 2394.801\n     19 cpu MHz\t\t: 2400.000",
+   "started": "2026-11-30T19:34:31",
+   "finished": "2026-11-30T19:41:25"
+  },
+  {
+   "code_sha": "a2fbf970d21ffd74eb95eea9a7325ddd7d2f9059",
+   "old_sha": "699fc2828cfb3a9aab80757d3e5c7d082792b8ca",
+   "mode": "hints",
+   "variant": null,
+   "stats": "off",
+   "policies": [
+    "fifo",
+    "old:fifo"
+   ],
+   "repeats": 2,
+   "order": [
+    "old:fifo",
+    "fifo",
+    "old:fifo",
+    "fifo"
+   ],
+   "clock": "performance\n1\n      1 cpu MHz\t\t: 2394.587\n     19 cpu MHz\t\t: 2400.000",
+   "started": "2026-11-30T19:41:31",
+   "finished": "2026-11-30T19:50:42"
+  }
+ ],
+ "workload": {
+  "id": "w1-overhead",
+  "title": "Cost: 1 us requests on 2 cores, every thread with identical hints (full scan at every pick)",
+  "server_kthreads": 2,
+  "conns": 64,
+  "duration_s": 10,
+  "fresh_per_level": true,
+  "rps": [
+   1220000,
+   1230000,
+   1240000,
+   1250000
+  ],
+  "kinds": [
+   {
+    "name": "tiny",
+    "service_us": 1,
+    "weight": 1,
+    "hint": "high:1000:1"
+   }
+  ],
+  "policies": [
+   "stock",
+   "fifo",
+   "prio",
+   "prio_edf",
+   "hinted",
+   "edf",
+   "hinted+rx"
+  ],
+  "knee_rule": "capacity = highest offered load at which every repeat has zero drops and p99 <= 70 us (10x the 7 us p99 at light load in s1); collapses are recorded"
+ },
+ "calibration": {
+  "fakework": "sqrt",
+  "iters_per_us": 318.99,
+  "iters_per_us_note": "loadgen --calibrate 100 --fakework sqrt on the server node, clock pinned at 2.4 GHz (performance governor, no turbo): 31899, 31900, 31899 iterations per 100 us",
+  "testbed_note": "server and client on one node (hp070), IOKernel \"ias noht\" with loopback: control core 0, dataplane core 1, server and client kthreads on cores 2-9 with no shared hyperthreads; clock pinned at 2.4 GHz",
+  "handler_us": {
+   "1": 1.22,
+   "5": 5.225,
+   "10": 10.235,
+   "50": 50.26
+  },
+  "handler_us_note": "mean handler start-to-end time per nominal service time, measured in place (results/cal-handler/cal, fifo, 20k req/s, 2 repeats, Segments svc); rho = rate x mean handler time / cores"
+ },
+ "session": "recheck-posthoc",
+ "nodes": {
+  "server": "mpawagi@hp021.utah.cloudlab.us",
+  "client": "mpawagi@hp021.utah.cloudlab.us"
+ }
+}
