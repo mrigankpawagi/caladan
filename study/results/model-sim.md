@@ -162,29 +162,42 @@ SLO-loads: median [min-max] over seeds and paths. Match: an SLO-load within the 
 | P12 | class skewed vs balanced (per core, stealing): prio_edf+promote | lower | tie (1.00, 1.00, 0.99, 1.00, 0.99, 0.99) | **NO** |
 | P12 | class skewed vs balanced (per core, stealing): hinted+promote | lower | tie (1.00, 1.00, 0.99, 1.00, 0.99, 0.99) | **NO** |
 | P12 | class hinted/fifo gain, skewed vs balanced (per core) | smaller when skewed | 1.25 vs 1.25 | **NO** |
+| P15 | A/A class: fifo = edf | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A class: fifo = edf+cap | tie | tie (1.00, 1.00, 1.00, 1.00, 1.01, 1.00) | yes |
+| P15 | A/A class: edf = edf+cap | tie | tie (1.00, 1.00, 1.00, 1.00, 1.01, 1.00) | yes |
 | P15 | A/A class: prio = prio_edf | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
 | P15 | A/A class: prio = hinted | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
-| P15 | A/A class: fifo = edf | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A class: prio_edf = hinted | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
 | P15 | A/A class: prio+cap = prio_edf+cap | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
 | P15 | A/A class: prio+cap = hinted+cap | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A class: prio_edf+cap = hinted+cap | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
 | P15 | A/A class: prio+promote = prio_edf+promote | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
 | P15 | A/A class: prio+promote = hinted+promote | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A class: prio_edf+promote = hinted+promote | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A class cores2: fifo = edf | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
 | P15 | A/A class cores2: prio = prio_edf | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
 | P15 | A/A class cores2: prio = hinted | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
-| P15 | A/A class cores2: fifo = edf | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A class cores2: prio_edf = hinted | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A class cores6: fifo = edf | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
 | P15 | A/A class cores6: prio = prio_edf | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
 | P15 | A/A class cores6: prio = hinted | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
-| P15 | A/A class cores6: fifo = edf | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A class cores6: prio_edf = hinted | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A class cores8: fifo = edf | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
 | P15 | A/A class cores8: prio = prio_edf | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
 | P15 | A/A class cores8: prio = hinted | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
-| P15 | A/A class cores8: fifo = edf | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A class cores8: prio_edf = hinted | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A class skew: fifo = edf | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A class skew: fifo = edf+cap | tie | tie (1.00, 1.00, 1.00, 1.00, 1.01, 1.00) | yes |
+| P15 | A/A class skew: edf = edf+cap | tie | tie (1.00, 1.00, 1.00, 1.00, 1.01, 1.00) | yes |
 | P15 | A/A class skew: prio = prio_edf | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
 | P15 | A/A class skew: prio = hinted | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
-| P15 | A/A class skew: fifo = edf | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A class skew: prio_edf = hinted | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
 | P15 | A/A class skew: prio+cap = prio_edf+cap | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
 | P15 | A/A class skew: prio+cap = hinted+cap | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A class skew: prio_edf+cap = hinted+cap | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
 | P15 | A/A class skew: prio+promote = prio_edf+promote | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
 | P15 | A/A class skew: prio+promote = hinted+promote | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A class skew: prio_edf+promote = hinted+promote | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
 | P15 | A/A mixed: prio_edf = hinted | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
 | P15 | A/A mixed: prio_edf+cap = hinted+cap | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
 | P15 | A/A mixed: prio_edf+promote = hinted+promote | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
@@ -192,19 +205,85 @@ SLO-loads: median [min-max] over seeds and paths. Match: an SLO-load within the 
 | P15 | A/A mixed cores6: prio_edf = hinted | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
 | P15 | A/A mixed cores8: prio_edf = hinted | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
 | P15 | A/A deadlines: fifo = prio | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A deadlines: fifo = prio+cap | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A deadlines: prio = prio+cap | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
 | P15 | A/A deadlines: prio_edf = hinted | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
 | P15 | A/A deadlines: prio_edf = edf | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A deadlines: hinted = edf | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A deadlines: prio_edf+cap = hinted+cap | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A deadlines: prio_edf+cap = edf+cap | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A deadlines: hinted+cap = edf+cap | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
 | P15 | A/A duration: fifo = prio | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
 | P15 | A/A duration: fifo = prio_edf | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
 | P15 | A/A duration: fifo = edf | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration: fifo = prio+cap | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration: fifo = prio_edf+cap | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration: fifo = edf+cap | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration: fifo = prio+promote | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration: fifo = prio_edf+promote | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration: prio = prio_edf | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration: prio = edf | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration: prio = prio+cap | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration: prio = prio_edf+cap | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration: prio = edf+cap | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration: prio = prio+promote | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration: prio = prio_edf+promote | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration: prio_edf = edf | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration: prio_edf = prio+cap | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration: prio_edf = prio_edf+cap | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration: prio_edf = edf+cap | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration: prio_edf = prio+promote | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration: prio_edf = prio_edf+promote | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration: edf = prio+cap | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration: edf = prio_edf+cap | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration: edf = edf+cap | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration: edf = prio+promote | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration: edf = prio_edf+promote | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
 | P15 | A/A duration: prio+cap = prio_edf+cap | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
 | P15 | A/A duration: prio+cap = edf+cap | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration: prio+cap = prio+promote | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration: prio+cap = prio_edf+promote | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration: prio_edf+cap = edf+cap | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration: prio_edf+cap = prio+promote | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration: prio_edf+cap = prio_edf+promote | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration: edf+cap = prio+promote | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration: edf+cap = prio_edf+promote | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
 | P15 | A/A duration: prio+promote = prio_edf+promote | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
 | P15 | A/A duration-mislabeled: fifo = prio | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
 | P15 | A/A duration-mislabeled: fifo = prio_edf | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
 | P15 | A/A duration-mislabeled: fifo = edf | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration-mislabeled: fifo = prio+cap | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration-mislabeled: fifo = prio_edf+cap | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration-mislabeled: fifo = edf+cap | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration-mislabeled: fifo = prio+promote | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration-mislabeled: fifo = prio_edf+promote | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration-mislabeled: prio = prio_edf | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration-mislabeled: prio = edf | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration-mislabeled: prio = prio+cap | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration-mislabeled: prio = prio_edf+cap | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration-mislabeled: prio = edf+cap | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration-mislabeled: prio = prio+promote | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration-mislabeled: prio = prio_edf+promote | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration-mislabeled: prio_edf = edf | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration-mislabeled: prio_edf = prio+cap | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration-mislabeled: prio_edf = prio_edf+cap | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration-mislabeled: prio_edf = edf+cap | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration-mislabeled: prio_edf = prio+promote | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration-mislabeled: prio_edf = prio_edf+promote | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration-mislabeled: edf = prio+cap | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration-mislabeled: edf = prio_edf+cap | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration-mislabeled: edf = edf+cap | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration-mislabeled: edf = prio+promote | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration-mislabeled: edf = prio_edf+promote | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
 | P15 | A/A duration-mislabeled: prio+cap = prio_edf+cap | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
 | P15 | A/A duration-mislabeled: prio+cap = edf+cap | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration-mislabeled: prio+cap = prio+promote | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration-mislabeled: prio+cap = prio_edf+promote | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration-mislabeled: prio_edf+cap = edf+cap | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration-mislabeled: prio_edf+cap = prio+promote | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration-mislabeled: prio_edf+cap = prio_edf+promote | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration-mislabeled: edf+cap = prio+promote | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration-mislabeled: edf+cap = prio_edf+promote | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
 | P15 | A/A duration-mislabeled: prio+promote = prio_edf+promote | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
 
 ## SLO-load per configuration
@@ -232,6 +311,13 @@ Median [min-max] over seeds 1, 2, 3 and paths 15 / 25 us; binding kind (majority
 | prio+promote | 0.92, 0.92, 0.92 | 0.92, 0.92, 0.92 | 0.92 [0.92-0.92] | short |
 | prio_edf+promote | 0.92, 0.92, 0.92 | 0.92, 0.92, 0.92 | 0.92 [0.92-0.92] | short |
 | hinted+promote | 0.92, 0.92, 0.92 | 0.92, 0.92, 0.92 | 0.92 [0.92-0.92] | short |
+
+### class, cores2a (2 cores, pooled)
+
+| configuration | path 15 us | path 25 us | SLO-load | binding |
+|---|---|---|---|---|
+| fifo | 0.55, 0.54, 0.54 | 0.50, 0.50, 0.50 | 0.52 [0.50-0.55] | short |
+| hinted | 0.76, 0.75, 0.75 | 0.76, 0.75, 0.75 | 0.75 [0.75-0.76] | batch |
 
 ### class, cores2 (2 cores, pooled)
 
@@ -262,6 +348,13 @@ Median [min-max] over seeds 1, 2, 3 and paths 15 / 25 us; binding kind (majority
 | prio_edf+rx | not modelled (= prio_edf) | | | |
 | hinted+rx | not modelled (= hinted) | | | |
 | edf+rx | not modelled (= edf) | | | |
+
+### class, cores8a (8 cores, pooled)
+
+| configuration | path 15 us | path 25 us | SLO-load | binding |
+|---|---|---|---|---|
+| fifo | 0.86, 0.86, 0.86 | 0.85, 0.84, 0.85 | 0.85 [0.84-0.86] | short |
+| hinted | 0.93, 0.92, 0.92 | 0.92, 0.92, 0.92 | 0.92 [0.92-0.93] | batch |
 
 ### class, cores8 (8 cores, pooled)
 
@@ -344,6 +437,13 @@ Median [min-max] over seeds 1, 2, 3 and paths 15 / 25 us; binding kind (majority
 | prio_edf+promote | 0.90, 0.91, 0.91 | 0.89, 0.91, 0.91 | 0.91 [0.89-0.91] | bulk |
 | hinted+promote | 0.90, 0.91, 0.91 | 0.89, 0.91, 0.91 | 0.91 [0.89-0.91] | bulk |
 
+### mixed, cores2a (2 cores, pooled)
+
+| configuration | path 15 us | path 25 us | SLO-load | binding |
+|---|---|---|---|---|
+| fifo | 0.54, 0.56, 0.56 | 0.50, 0.51, 0.51 | 0.53 [0.50-0.56] | tight |
+| hinted | 0.75, 0.76, 0.75 | 0.75, 0.76, 0.75 | 0.75 [0.75-0.76] | batch |
+
 ### mixed, cores2 (2 cores, pooled)
 
 | configuration | path 15 us | path 25 us | SLO-load | binding |
@@ -374,6 +474,13 @@ Median [min-max] over seeds 1, 2, 3 and paths 15 / 25 us; binding kind (majority
 | hinted+rx | not modelled (= hinted) | | | |
 | edf+rx | not modelled (= edf) | | | |
 
+### mixed, cores8a (8 cores, pooled)
+
+| configuration | path 15 us | path 25 us | SLO-load | binding |
+|---|---|---|---|---|
+| fifo | 0.86, 0.86, 0.86 | 0.84, 0.85, 0.85 | 0.85 [0.84-0.86] | tight |
+| hinted | 0.92, 0.92, 0.92 | 0.92, 0.91, 0.92 | 0.92 [0.91-0.92] | batch |
+
 ### mixed, cores8 (8 cores, pooled)
 
 | configuration | path 15 us | path 25 us | SLO-load | binding |
@@ -403,6 +510,10 @@ Median [min-max] over seeds 1, 2, 3 and paths 15 / 25 us; binding kind (majority
 | prio_edf+rx | not modelled (= prio_edf) | | | |
 | hinted+rx | not modelled (= hinted) | | | |
 | edf+rx | not modelled (= edf) | | | |
+| prio+cap | 0.79, 0.79, 0.79 | 0.69, 0.69, 0.69 | 0.74 [0.69-0.79] | tight |
+| prio_edf+cap | 0.98, 0.98, 0.98 | 0.98, 0.98, 0.98 | 0.98 [0.98-0.98] | tight |
+| hinted+cap | 0.98, 0.98, 0.98 | 0.98, 0.98, 0.98 | 0.98 [0.98-0.98] | tight |
+| edf+cap | 0.98, 0.98, 0.98 | 0.98, 0.98, 0.98 | 0.98 [0.98-0.98] | tight |
 
 ### duration, base (4 cores, pooled)
 
@@ -553,6 +664,18 @@ Median over seeds; latencies with a 20 us path: p99 / mean / max, and the runque
 | edf | 0.80 | 37 / 31 / 43; 1 / 13 | 61 / 35 / 109; 5 / 79 |
 | edf | 0.85 | 37 / 32 / 43; 1 / 13 | 73 / 37 / 136; 7 / 106 |
 | edf | 0.90 | 37 / 32 / 45; 2 / 14 | 99 / 43 / 185; 13 / 155 |
+| prio+cap | 0.80 | 55 / 34 / 99; 4 / 68 | 55 / 34 / 102; 4 / 71 |
+| prio+cap | 0.85 | 65 / 36 / 119; 6 / 89 | 65 / 36 / 121; 6 / 91 |
+| prio+cap | 0.90 | 86 / 41 / 156; 10 / 126 | 86 / 41 / 160; 10 / 130 |
+| prio_edf+cap | 0.80 | 37 / 31 / 43; 1 / 13 | 61 / 35 / 109; 5 / 79 |
+| prio_edf+cap | 0.85 | 37 / 32 / 43; 1 / 13 | 73 / 37 / 136; 7 / 106 |
+| prio_edf+cap | 0.90 | 37 / 32 / 45; 2 / 14 | 99 / 43 / 185; 13 / 155 |
+| hinted+cap | 0.80 | 37 / 31 / 43; 1 / 13 | 61 / 35 / 109; 5 / 79 |
+| hinted+cap | 0.85 | 37 / 32 / 43; 1 / 13 | 73 / 37 / 136; 7 / 106 |
+| hinted+cap | 0.90 | 37 / 32 / 45; 2 / 14 | 99 / 43 / 185; 13 / 155 |
+| edf+cap | 0.80 | 37 / 31 / 43; 1 / 13 | 61 / 35 / 109; 5 / 79 |
+| edf+cap | 0.85 | 37 / 32 / 43; 1 / 13 | 73 / 37 / 136; 7 / 106 |
+| edf+cap | 0.90 | 37 / 32 / 45; 2 / 14 | 99 / 43 / 185; 13 / 155 |
 
 ### duration (pooled)
 
