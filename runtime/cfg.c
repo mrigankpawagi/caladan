@@ -266,6 +266,68 @@ static int parse_runtime_sched_stats(const char *name, const char *val)
 	return 0;
 }
 
+/* the longest wait runtime_sched_cap_us and runtime_sched_promote_us take */
+#define SCHED_WAIT_MAX_US	1000000
+
+/*
+ * Parses @n waits in microseconds, each 0 to SCHED_WAIT_MAX_US: @val and
+ * then the rest of the line, which must hold nothing more. Returns 0, or
+ * -EINVAL (and logs why) for a bad line or, without CONFIG_THREAD_HINTS, a
+ * non-zero wait.
+ */
+static int parse_waits_us(const char *name, const char *val, unsigned int *us,
+			  int n)
+{
+	long tmp;
+	int i;
+
+	for (i = 0; i < n; i++) {
+		if (i)
+			val = strtok(NULL, " \n");
+		if (!val || str_to_long(val, &tmp) || tmp < 0 ||
+		    tmp > SCHED_WAIT_MAX_US)
+			break;
+		us[i] = tmp;
+	}
+	if (i < n || strtok(NULL, " \n")) {
+		log_err("%s takes %d wait(s) in microseconds, each 0 to %d",
+			name, n, SCHED_WAIT_MAX_US);
+		return -EINVAL;
+	}
+#ifndef CONFIG_THREAD_HINTS
+	for (i = 0; i < n; i++) {
+		if (us[i]) {
+			log_err("%s needs a build with CONFIG_THREAD_HINTS=y",
+				name);
+			return -EINVAL;
+		}
+	}
+#endif
+	return 0;
+}
+
+/* runtime_sched_cap_us <high> <normal> <low> (+cap; 0 = no cap) */
+static int parse_runtime_sched_cap_us(const char *name, const char *val)
+{
+	unsigned int us[3];
+	int ret = parse_waits_us(name, val, us, 3);
+
+	if (!ret)
+		memcpy(sched_cap_us, us, sizeof(us));
+	return ret;
+}
+
+/* runtime_sched_promote_us <X> (+promote; 0 = off) */
+static int parse_runtime_sched_promote_us(const char *name, const char *val)
+{
+	unsigned int us;
+	int ret = parse_waits_us(name, val, &us, 1);
+
+	if (!ret)
+		sched_promote_us = us;
+	return ret;
+}
+
 static int parse_mac_address(const char *name, const char *val)
 {
 	log_warn("specifying mac address is deprecated.");
@@ -424,6 +486,8 @@ static const struct cfg_handler cfg_handlers[] = {
 	{ "runtime_sched_policy", parse_runtime_sched_policy, false },
 	{ "runtime_sched_stats", parse_runtime_sched_stats, false },
 	{ "runtime_sched_softirq_first", parse_runtime_sched_softirq_first, false },
+	{ "runtime_sched_cap_us", parse_runtime_sched_cap_us, false },
+	{ "runtime_sched_promote_us", parse_runtime_sched_promote_us, false },
 	{ "static_arp", parse_static_arp_entry, false },
 	{ "log_level", parse_log_level, false },
 	{ "disable_watchdog", parse_watchdog_flag, false },
@@ -534,6 +598,11 @@ int cfg_load(const char *path)
 		ret = -EINVAL;
 		goto out;
 	}
+
+	/* +cap or +promote: needs the policy, which may come later in the file */
+	ret = sched_starvation_setup();
+	if (ret)
+		goto out;
 
 	/* log some relevant config parameters */
 #ifdef CONFIG_THREAD_HINTS
