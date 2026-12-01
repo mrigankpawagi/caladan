@@ -20,9 +20,10 @@ class AnalyzeSynthetic(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.mkdtemp(prefix="study-analyze-")
-        cls.res = os.path.join(cls.tmp, "results")
+        cls.res = os.path.join(cls.tmp, "data")
+        cls.out = os.path.join(cls.tmp, "out")
         synth.write_session(cls.res, "synth")
-        A.RESULTS, A.STRICT, A.QUIET = cls.res, True, True
+        A.DATA, A.OUT, A.STRICT, A.QUIET = cls.res, cls.out, True, True
         A.PLOTS = os.path.join(cls.tmp, "plots1")
         cls.wds, cls.verdicts, cls.kn, cls.ps = A.analyze_session("synth")
 
@@ -73,7 +74,7 @@ class AnalyzeSynthetic(unittest.TestCase):
         self.assertEqual(K, synth.KNEE_TRUTH)
         self.assertEqual(b["aa_spread"], 10000)
         self.assertEqual(b["knees"]["hinted"]["repeats"], 5)
-        self.assertTrue(os.path.exists(os.path.join(self.res, "overhead", "synth", "knee.md")))
+        self.assertTrue(os.path.exists(os.path.join(self.out, "overhead", "knee.md")))
 
     def test_skew(self):
         wd = self.wds["class"]
@@ -90,10 +91,10 @@ class AnalyzeSynthetic(unittest.TestCase):
         self.assertEqual(st["P15"], "refuted")      # the synthetic fifo = edf pair differs
         self.assertEqual(st["P9"], "held")
         self.assertEqual(st["P4"], "no data")
-        self.assertTrue(os.path.exists(os.path.join(self.res, "predictions-synth.md")))
+        self.assertTrue(os.path.exists(os.path.join(self.out, "predictions.md")))
 
     def test_tables_written(self):
-        d = os.path.join(self.res, "class", "synth")
+        d = os.path.join(self.out, "class")
         for f in ("tables.md", "tables-cores2.md", "tables-overload.md"):
             self.assertTrue(os.path.exists(os.path.join(d, f)), f)
         with open(os.path.join(d, "tables.md")) as f:
@@ -115,26 +116,26 @@ class AnalyzeSynthetic(unittest.TestCase):
 
     def test_missing_data_does_not_crash(self):
         # a session with only part of a workload: no sweep, no cells for some
-        d = os.path.join(self.res, "class", "partial")
+        d = os.path.join(self.res, "partial", "class")
         os.makedirs(d)
-        rows = [r for r in R.read_csv(os.path.join(self.res, "class", "synth", "summary.csv"))
+        rows = [r for r in R.read_csv(os.path.join(self.res, "synth", "class", "summary.csv"))
                 if r["phase"] == "search" and r["config"] == "fifo"]
-        cells = [r for r in R.read_csv(os.path.join(self.res, "class", "synth", "cells.csv"))
+        cells = [r for r in R.read_csv(os.path.join(self.res, "synth", "class", "cells.csv"))
                  if r["phase"] == "search" and r["config"] == "fifo"]
         R.append_csv(os.path.join(d, "summary.csv"), rows)
         R.append_csv(os.path.join(d, "cells.csv"), cells)
-        A.STRICT = False
+        A.STRICT, A.OUT = False, os.path.join(self.tmp, "out-partial")
         try:
             A.analyze_session("partial", ["class"])
         finally:
-            A.STRICT = True
+            A.STRICT, A.OUT = True, self.out
 
 
 class Pickbench(unittest.TestCase):
     def test_pickbench(self):
         tmp = tempfile.mkdtemp(prefix="study-pick-")
         try:
-            A.RESULTS, A.PLOTS, A.STRICT = tmp, tmp, True
+            A.OUT, A.PLOTS, A.STRICT = tmp, tmp, True
             path = os.path.join(tmp, "pick.csv")
             with open(path, "w") as f:
                 f.write("config,classes,keys,overdue,depth,case,median_cycles,p99_cycles\n")
@@ -157,7 +158,7 @@ class Predict(unittest.TestCase):
     def test_model_numbers(self):
         tmp = tempfile.mkdtemp(prefix="study-predict-")
         try:
-            A.RESULTS = tmp
+            A.OUT = tmp
             res = A.predict(os.path.join(tmp, "no-calibration.json"), quiet=True)
             p11 = [r for r in res if r[0] == "P11"]
             self.assertEqual(len(p11), 4)

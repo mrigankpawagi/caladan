@@ -1,6 +1,6 @@
 """A small synthetic session in run.py's result schema, for the analysis tests.
 
-write_session(root, session) writes results/<workload>/<session>/ for
+write_session(root, session) writes <root>/<session>/<workload>/ (the data layout) for
   class    base (search + sweep), cores2 (search + sweep), overload (overload)
   overhead base (knee1 + knee2: stock, fifo, fifo#2, hinted)
 with summary.csv, segments.csv, waits.csv, counters.csv, cells.csv and
@@ -85,7 +85,7 @@ def kind_rows(spec, cal, config, rho, L, binding, load_rps, collapse=False, clie
 
 class Writer:
     def __init__(self, root, workload, session, specs):
-        self.d = os.path.join(root, workload, session)
+        self.d = os.path.join(root, session, workload)
         os.makedirs(self.d, exist_ok=True)
         self.workload, self.session, self.specs = workload, session, specs
         self.summary, self.segs, self.waits, self.ctr, self.cells = [], [], [], [], []
@@ -239,4 +239,4 @@ def write_session(root, session="synth"):
 
 
 if __name__ == "__main__":
-    print(write_session(sys.argv[1] if len(sys.argv) > 1 else "/tmp/synth-results"))
+    print(write_session(sys.argv[1] if len(sys.argv) > 1 else "/tmp/synth-data"))

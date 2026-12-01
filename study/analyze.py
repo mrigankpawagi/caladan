@@ -1,35 +1,40 @@
 #!/usr/bin/env python3
-"""The study's analysis (DESIGN.md sections 7-10).
+"""The study's analysis (DESIGN.md sections 7-10). make_figures.sh runs every
+mode for one session; it reads only the data directory (DATA, default
+study/data: DATA/<session>/<W>/, written by run.py) and writes only OUT
+(default study/results/<session>/), PNG figures in OUT/plots/.
 
   ./analyze.py <session> [--workload W ...]
-        every results/<W>/<session>/ present: per workload and variant
-        results/<W>/<session>/tables[-<variant>].md (T1 SLO-load with verdicts
-        and binding kind, T2 per-kind p99/mean/served at rho 0.8 and 0.9, T4
-        A/A, secondary per-kind verdicts, collapses, errored attempts) and
-        figures plots/<W>[-<variant>]-{latency,waits,classes,split,price}.png
-        (F1, F2, F3, F5, F6); then across workloads
-        results/scorecard-<session>.md with plots/scorecard.png (F4),
-        plots/tradeoff.png (+cap/+promote), plots/scaling.png (F9),
-        plots/skew.png, the overhead knees (as --knee) and
-        results/predictions-<session>.md (T5: P1-P15)
+        every DATA/<session>/<W>/ present: per workload and variant
+        OUT/<W>/tables[-<variant>].md (T1 SLO-load with verdicts and binding
+        kind, T2 per-kind p99/mean/served at rho 0.8 and 0.9, T4 A/A,
+        secondary per-kind verdicts, collapses, errored attempts) and figures
+        plots/<W>[-<variant>]-{latency,waits,classes,split,price}.png
+        (F1, F2, F3, F5, F6); then across workloads OUT/scorecard.md with
+        plots/scorecard.png (F4), plots/tradeoff.png (+cap/+promote),
+        OUT/scaling.md and plots/scaling.png (F9), plots/skew.png, the
+        overhead knees (as --knee), pickbench (DATA/<session>/pickbench/*.csv:
+        the first as OUT/pickbench.md and plots/pickbench.png, the others as
+        pickbench-<name>) and OUT/predictions.md (T5: P1-P15)
   ./analyze.py --knee <session>
-        results/overhead/<session>/knee.md (T3) and plots/knees.png (F8)
+        OUT/overhead/knee.md (T3) and plots/knees.png (F8)
   ./analyze.py --predict [--cal FILE]
         recomputes DESIGN.md section 9's model numbers (lib/queueing.py) and
         compares them with the numbers DESIGN.md states;
-        results/model-predictions.md
+        OUT/model-predictions.md
   ./analyze.py --simulate [WORKLOAD ...] [--sim-n N] [--cal FILE]
         the discrete-event simulation of lib/sim.py (tails, options, edf with
         absolute deadlines) for every configuration of the named workloads
         (default: class, mixed, deadlines, duration, duration-mislabeled),
-        against the numbers DESIGN.md section 9 cites; results/model-sim.md
+        against the numbers DESIGN.md section 9 cites; OUT/model-sim.md
   ./analyze.py --pickbench FILE.csv
-        plots/pickbench.png (F7) and results/pickbench.md
+        plots/pickbench.png (F7) and OUT/pickbench.md
 
-Options: --results DIR (or $STUDY_RESULTS) and --plots DIR (or
-$STUDY_PLOTS) relocate the inputs and outputs; --pickbench-csv FILE gives P14
-its data in the main mode. STUDY_STRICT=1 re-raises errors that otherwise
-skip one table or figure with a note.
+Options: --data DIR (or $STUDY_DATA), --out DIR and --plots DIR (default
+OUT/plots); --pickbench-csv FILE gives P14 its data in the main mode;
+--cal FILE (default: the calibration-*.json copied into DATA/<session>/).
+STUDY_STRICT=1 re-raises errors that otherwise skip one table or figure
+with a note.
 
 Rules (lib/rules.py, the same code run.py steers by): a level passes if every
 kind is served and meets its SLO; the SLO-load is replayed from the recorded
@@ -66,13 +71,14 @@ from lib import sim as SIM  # noqa: E402
 from lib import sim_report as SIMR  # noqa: E402
 from lib import spec as S  # noqa: E402
 
-RESULTS = os.environ.get("STUDY_RESULTS") or os.path.join(HERE, "results")
-PLOTS = os.environ.get("STUDY_PLOTS") or os.path.join(HERE, "plots")
+DATA = os.environ.get("STUDY_DATA") or os.path.join(HERE, "data")   # input: DATA/<session>/<W>/
+OUT = os.path.join(HERE, "results")      # output (main() sets results/<session>)
+PLOTS = os.path.join(OUT, "plots")
 STRICT = os.environ.get("STUDY_STRICT") == "1"
 QUIET = False
 NOTES = []
 
-# the earlier round's in-place handler times, used only if calibration.json
+# the earlier round's in-place handler times, used only if the calibration
 # has none (said so in the output)
 FALLBACK_HANDLER = {"1": 1.22, "2": 2.2, "5": 5.225, "10": 10.235, "50": 50.26}
 WORKLOADS = ["class", "mixed", "deadlines", "duration", "duration-mislabeled", "overhead"]
@@ -178,11 +184,11 @@ def write(path, lines):
 
 
 def load_calibration(meta=None, path=None):
-    """The calibration a session recorded, else study/calibration.json, else
+    """The calibration a session recorded, else the file at path, else
     the earlier round's handler times (noted)."""
     if meta and meta.get("calibration", {}).get("handler_us"):
         return meta["calibration"]
-    p = path or os.path.join(HERE, "calibration.json")
+    p = path or ""
     cal = {}
     if os.path.exists(p):
         with open(p) as f:
@@ -225,7 +231,7 @@ class Workload:
 
     def __init__(self, workload, session):
         self.workload, self.session = workload, session
-        self.d = os.path.join(RESULTS, workload, session)
+        self.d = os.path.join(DATA, session, workload)
         if not os.path.isdir(self.d):
             raise FileNotFoundError(self.d)
         self.meta = R.load_meta(self.d)
@@ -651,7 +657,7 @@ def workload_tables(wd, variant):
     if wd.warnings:
         out += ["## Warnings", ""] + ["- " + w for w in wd.warnings] + [""]
     suffix = "" if variant == "base" else "-" + variant
-    write(os.path.join(wd.d, "tables%s.md" % suffix), out)
+    write(os.path.join(OUT, wd.workload, "tables%s.md" % suffix), out)
     return V
 
 
@@ -1043,7 +1049,8 @@ def fig_price(wd, variant, rho=0.85):
 def load_all(session, workloads=None):
     out = {}
     names = workloads or sorted(set(WORKLOADS) | {
-        os.path.basename(os.path.dirname(p)) for p in glob.glob(os.path.join(RESULTS, "*", session))})
+        os.path.basename(p) for p in glob.glob(os.path.join(DATA, session, "*"))
+        if os.path.exists(os.path.join(p, "cells.csv"))})
     for w in sorted(names, key=lambda w: (WORKLOADS.index(w) if w in WORKLOADS else 99, w)):
         try:
             out[w] = Workload(w, session)
@@ -1073,7 +1080,7 @@ def scorecard(session, wds, verdicts):
             cells.append("%s%s (%s)" % (fmt(V.median(c), "%.2f"), " =" if aa else "",
                                         V.binding(c) or "-"))
         lines.append("| %s | %s |" % (c, " | ".join(cells)))
-    write(os.path.join(RESULTS, "scorecard-%s.md" % session), lines + [""])
+    write(os.path.join(OUT, "scorecard.md"), lines + [""])
     fig, axes = plt.subplots(1, len(cols), figsize=(2.0 * len(cols) + 1.5, 0.32 * len(configs) + 1.6),
                              sharey=True, squeeze=False)
     for ax, col in zip(axes[0], cols):
@@ -1313,7 +1320,7 @@ def fig_scaling(session, wds, verdicts):
             a.set_xlabel("server cores")
     legend(fig, [a for i, row in enumerate(axes) for j, a in enumerate(row) if j != 2])
     fig.suptitle("Scaling, session %s" % session, y=1.01, x=0.01, ha="left")
-    write(os.path.join(RESULTS, "scaling-%s.md" % session), lines)
+    write(os.path.join(OUT, "scaling.md"), lines)
     return savefig(fig, "scaling")
 
 
@@ -1433,7 +1440,7 @@ def knee_report(session, wd):
         b = kn["base"]["knees"].get("hinted", {}).get("knee")
         lines += ["1 vs 3 classes (hinted): %s vs %s: %s" % (
             fmt(b), fmt(a), RU.knee_compare(a, b, kn["base"]["aa_spread"])), ""]
-    write(os.path.join(wd.d, "knee.md"), lines)
+    write(os.path.join(OUT, "overhead", "knee.md"), lines)
     # F8
     vs = sorted(kn, key=variant_key)
     fig, axes = plt.subplots(1, len(vs), figsize=(3.4 * len(vs), 3.0), squeeze=False)
@@ -1473,8 +1480,9 @@ def load_pickbench(path):
     return rows
 
 
-def pickbench(path):
-    """F7 and a table: cycles per pick against depth."""
+def pickbench(path, name="pickbench"):
+    """F7 and a table: cycles per pick against depth (plots/<name>.png,
+    OUT/<name>.md)."""
     rows = load_pickbench(path)
     if not rows:
         return None
@@ -1505,7 +1513,7 @@ def pickbench(path):
         axes[i][0].set_ylabel("cycles per pick (median)")
     legend(fig, axes)
     fig.suptitle("Pickbench (keys %s, overdue %s)" % (key_sel, od_sel), y=1.01, x=0.01, ha="left")
-    savefig(fig, "pickbench")
+    savefig(fig, name)
     lines = ["# Pickbench: median cycles per pick at depth 32", "", "Source: %s" % os.path.basename(path), "",
              "| config | case | classes | keys | overdue | median | p99 |", "|---|---|---|---|---|---|---|"]
     for r in sorted(rows, key=lambda r: (config_key(r["config"]), r["case"], r["classes"], r["keys"],
@@ -1514,13 +1522,13 @@ def pickbench(path):
             lines.append("| %s | %s | %s | %s | %s | %s | %s |" % (
                 r["config"], r["case"], r["classes"], r["keys"], r["overdue"],
                 fmt(r["median_cycles"]), fmt(r["p99_cycles"])))
-    write(os.path.join(RESULTS, "pickbench.md"), lines)
+    write(os.path.join(OUT, name + ".md"), lines)
     return rows
 
 
-def find_pickbench_csv():
-    c = sorted(glob.glob(os.path.join(HERE, "pickbench", "*.csv")))
-    return c[-1] if c else None
+def find_pickbench_csvs(session):
+    """DATA/<session>/pickbench/*.csv (one per server node), sorted."""
+    return sorted(glob.glob(os.path.join(DATA, session, "pickbench", "*.csv")))
 
 
 # ---- predictions (T5) -----------------------------------------------------
@@ -2130,7 +2138,7 @@ def evaluate_predictions(session, wds, verdicts, kn, pick_rows):
         ck = "<br>".join("%s %s" % ({True: "yes", False: "NO", None: "manual"}[ok], t)
                          for t, ok in p.checks) or "-"
         lines.append("| %s | %s | %s | %s |" % (p.num, p.status, p.text, ck))
-    write(os.path.join(RESULTS, "predictions-%s.md" % session), lines + [""])
+    write(os.path.join(OUT, "predictions.md"), lines + [""])
     return ps
 
 
@@ -2159,7 +2167,7 @@ def predict(cal_path=None, quiet=False):
     lines = ["# Model predictions (lib/queueing.py) against DESIGN.md section 9", "",
              "Handler times: %s%s." % (", ".join("%s us: %.3f" % (k, v) for k, v in sorted(
                  cal["handler_us"].items(), key=lambda kv: float(kv[0]))),
-                 " (the earlier round's; calibration.json has none)" if cal.get("_fallback") else ""),
+                 " (the earlier round's; no calibration file)" if cal.get("_fallback") else ""),
              "Waits are mean runqueue waits in us: pooled = cores as one M/G/k queue "
              "(Allen-Cunneen), per core = each core its own M/G/1 queue; priority orders split "
              "the same residual by Cobham.", "",
@@ -2204,7 +2212,7 @@ def predict(cal_path=None, quiet=False):
                 lines.append("| %s | %.2f | %s |" % (pol, rho, " | ".join(
                     "%.1f / %.1f" % (a[k], b[k]) for k in ks)))
         lines.append("")
-    write(os.path.join(RESULTS, "model-predictions.md"), lines)
+    write(os.path.join(OUT, "model-predictions.md"), lines)
     if not quiet:
         print("\n".join(lines))
     return res
@@ -2217,7 +2225,7 @@ def simulate(workloads=None, cal_path=None, n=None, quiet=False):
         if w not in SIMR.WORKLOADS:
             sys.exit("--simulate: no simulation for %s (has: %s)" % (w, ", ".join(SIMR.WORKLOADS)))
     lines, checks = SIMR.report(workloads or None, cal, n or SIM.N_REQUESTS,
-                                os.path.join(RESULTS, "model-sim.md"))
+                                os.path.join(OUT, "model-sim.md"))
     if not quiet:
         print("\n".join(lines))
     return checks
@@ -2228,7 +2236,7 @@ def simulate(workloads=None, cal_path=None, n=None, quiet=False):
 def analyze_session(session, workloads=None, pick_csv=None):
     wds = load_all(session, workloads)
     if not wds:
-        sys.exit("no results/<workload>/%s/ under %s" % (session, RESULTS))
+        sys.exit("no %s/<workload>/ under %s" % (session, DATA))
     verdicts = {}
     for w, wd in wds.items():
         for v in wd.variants:
@@ -2243,8 +2251,11 @@ def analyze_session(session, workloads=None, pick_csv=None):
     guarded("scaling", fig_scaling, session, wds, verdicts)
     guarded("skew", fig_skew, session, wds, verdicts)
     kn = guarded("knees", knee_report, session, wds["overhead"]) if "overhead" in wds else None
-    pick_csv = pick_csv or find_pickbench_csv()
-    pick_rows = guarded("pickbench", pickbench, pick_csv) if pick_csv else None
+    csvs = [pick_csv] if pick_csv else find_pickbench_csvs(session)
+    pick_rows = guarded("pickbench", pickbench, csvs[0]) if csvs else None
+    for c in csvs[1:]:
+        guarded("pickbench %s" % c, pickbench, c,
+                "pickbench-" + os.path.splitext(os.path.basename(c))[0])
     ps = guarded("predictions", evaluate_predictions, session, wds, verdicts, kn, pick_rows)
     for w, wd in wds.items():
         for x in wd.warnings:
@@ -2256,8 +2267,14 @@ def analyze_session(session, workloads=None, pick_csv=None):
     return wds, verdicts, kn, ps
 
 
+def session_calibration(session):
+    """The calibration copied into DATA/<session>/ (calibration-<hw>.json)."""
+    c = sorted(glob.glob(os.path.join(DATA, session, "calibration-*.json"))) if session else []
+    return c[0] if c else None
+
+
 def main(argv=None):
-    global RESULTS, PLOTS
+    global DATA, OUT, PLOTS
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("session", nargs="?")
@@ -2270,13 +2287,15 @@ def main(argv=None):
     ap.add_argument("--cal")
     ap.add_argument("--pickbench", metavar="CSV")
     ap.add_argument("--pickbench-csv")
-    ap.add_argument("--results")
-    ap.add_argument("--plots")
+    ap.add_argument("--data", help="the data directory (default study/data)")
+    ap.add_argument("--out", help="the output directory (default study/results/<session>)")
+    ap.add_argument("--plots", help="the figures' directory (default OUT/plots)")
     a = ap.parse_args(argv)
-    if a.results:
-        RESULTS = a.results
-    if a.plots:
-        PLOTS = a.plots
+    if a.data:
+        DATA = a.data
+    OUT = a.out or os.path.join(HERE, "results", a.session or "model")
+    PLOTS = a.plots or os.path.join(OUT, "plots")
+    a.cal = a.cal or session_calibration(a.session)
     if a.predict:
         predict(a.cal)
         return
