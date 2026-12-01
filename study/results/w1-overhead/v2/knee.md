@@ -1,4 +1,4 @@
-# w1-overhead, session v2: capacity (knee)
+# overhead (w1-overhead, session v2): capacity (knee)
 
 Capacity = highest offered load at which every repeat has zero drops and p99 <= 70 us; a fresh server for every level. Each cell: repeats passing / run.
 

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Analysis for the v2 study (DESIGN-v2.md): SLO-load, the paired decision
 rule, price, mean waits against predictions, per-request time split, and
-the W1 knee.
+the overhead workload's knee. Workloads are printed by their display names
+(DISPLAY); file and directory names keep the ids.
 
   ./v2.py <workload> <session> [--variant V]
         results/<workload>/<session>/tables[-V].md (SLO-load, p99 and mean waits at
@@ -12,16 +13,17 @@ the W1 knee.
         plots/v2-<workload>-<session>[-V]-split.png: where <kind>'s time goes at the top load
   ./v2.py --scorecard <session>
         results/scorecard-<session>.md and plots/v2-scorecard-<session>.png (all
-        workloads but W1 and W5), then prints the A/A spread table
+        workloads but overhead and cores), then prints the A/A spread table
   ./v2.py --knee w1-overhead <session>
-        results/w1-overhead/<session>/knee.md: the W1 capacity table
+        results/w1-overhead/<session>/knee.md: the overhead capacity table
   ./v2.py --numbers <session> [--cost-session v2cost] [--rerun-session v2b]
                                 [--diag-session diag]
         results/numbers-<session>.md: the numbers REPORT.md cites that no table
         states (A/A tests, the mean-wait check by kind of cell, +rx per kind,
-        W3's conserved mean wait, timing outliers, the in-run pick cost, W5 burst)
+        deadlines' conserved mean wait, timing outliers, the in-run pick cost,
+        cores' burst variant)
   ./v2.py --brackets w1-overhead <session>
-        prints, per configuration, the stage-2 levels of the W1 knee search (a
+        prints, per configuration, the stage-2 levels of the overhead knee search (a
         10k grid inside the stage-1 bracket), for run.py --rps
 
 Definitions (fixed in DESIGN-v2.md before the runs):
@@ -51,6 +53,31 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from lib.queueing import predictions  # noqa: E402
 
+# reader-facing workload names (REPORT.md, README.md); the ids stay in file
+# and directory names. DESIGN-v2.md uses the old names W1-W6.
+DISPLAY = {"w1-overhead": "overhead", "w2b-hol-class": "class", "w3-deadlines": "deadlines",
+           "w2a-hol-service": "duration", "w4-wrong-hints": "duration-mislabeled",
+           "w6-mixed-hints": "mixed", "w5-cores": "cores"}
+# reader-facing titles where the recorded one (meta.json) uses the old names
+TITLES = {
+    "w2a-hol-service": "Duration only: 5 us vs 50 us requests, no class, no deadline",
+    "w4-wrong-hints": "Wrong durations: the duration workload with 10% of long requests "
+                      "claiming to be short",
+    "w5-cores": "The class workload's traffic on 2, 4 and 6 cores, and on 2 guaranteed + 2 "
+                "burstable cores next to a batch job"}
+
+
+def label(wid, session=None, variant=None):
+    """'class (w2b-hol-class)', with the variant and session if given."""
+    return "%s (%s)" % (DISPLAY.get(wid, wid), ", ".join(
+        [wid] + (["variant " + variant] if variant else [])
+        + (["session " + session] if session else [])))
+
+
+def title(wid, spec):
+    return TITLES.get(wid, spec.get("title", ""))
+
+
 LADDER = ["stock", "fifo", "prio", "prio_edf", "hinted", "edf"]
 # cells where the ladder makes two configurations identical by construction
 # (DESIGN-v2.md): workload -> groups of policies that must tie
@@ -62,9 +89,8 @@ CONSTRUCTION_TIES = {
     "w6-mixed-hints": [["prio_edf", "hinted"]],
 }
 # the scorecard's workloads, ordered by the information they need
-WORKLOAD_ORDER = [("w2b-hol-class", "W2b class"), ("w3-deadlines", "W3 deadline"),
-                  ("w2a-hol-service", "W2a size"), ("w4-wrong-hints", "W4 wrong size"),
-                  ("w6-mixed-hints", "W6 all hints")]
+WORKLOAD_ORDER = [(w, DISPLAY[w]) for w in ("w2b-hol-class", "w3-deadlines", "w2a-hol-service",
+                                              "w4-wrong-hints", "w6-mixed-hints")]
 COLORS = {"stock": "#52514e", "fifo": "#898781", "prio": "#2a78d6", "prio_edf": "#1baf7a",
           "hinted": "#6250d6", "edf": "#eb6834"}
 MARKERS = {"stock": "*", "fifo": "o", "prio": "s", "prio_edf": "D", "hinted": "P", "edf": "^"}
@@ -231,8 +257,8 @@ def analyze_workload(wid, session, variant=None):
                 per[rep] = slo_load(pts, grid)
         sload[c] = per
 
-    out = ["# %s%s, session %s" % (wid, " (%s)" % variant if variant else "", session), "",
-           spec.get("title", ""), "",
+    out = ["# %s" % label(wid, session, variant), "",
+           title(wid, spec), "",
            "Scored kinds: %s (SLO %s). Price: %s. %d repeats; configurations in ladder order."
            % (", ".join(scored), ", ".join("%s %d us" % (n, kinds[n]["slo_us"]) for n in scored),
               ", ".join(price) or "none", len(reps)), ""]
@@ -366,7 +392,8 @@ def analyze_workload(wid, session, variant=None):
     with open(os.path.join(d, "perkind%s.md" % suffix), "w") as f:
         f.write("\n".join(perkind_table(wid, session, variant, spec, rows, configs, grid))
                 + "\n")
-    plot_workload(name, spec, kinds, scored, configs, grid, p99, sload, segs)
+    plot_workload(name, label(wid, session, variant) + ": " + title(wid, spec), kinds, scored,
+                  configs, grid, p99, sload, segs)
     return {"sload": sload, "configs": configs, "scored": scored, "top_ratio": top_ratio}
 
 
@@ -393,8 +420,7 @@ def perkind_table(wid, session, variant, spec, rows, configs, grid, loads=(0.8, 
         xs = [x for x in xs if x is not None]
         return statistics.median(xs) if xs else None
 
-    out = ["# %s%s, session %s: latency per kind and throughput" % (
-        wid, " (%s)" % variant if variant else "", session), "",
+    out = ["# %s: latency per kind and throughput" % label(wid, session, variant), "",
            "Medians of repeats. sent = requests per second the client sent; answered = "
            "responses / requests sent; p99 and mean latency in us.", ""]
     for rho in [x for x in loads if x in grid]:
@@ -444,7 +470,7 @@ def setup_axes(ax):
     ax.spines[["top", "right"]].set_visible(False)
 
 
-def plot_workload(name, spec, kinds, scored, configs, grid, p99, sload, segs):
+def plot_workload(name, suptitle, kinds, scored, configs, grid, p99, sload, segs):
     plt.rcParams.update({"font.family": "DejaVu Sans", "font.size": 9,
                          "axes.edgecolor": "#c3c2b7", "axes.labelcolor": "#52514e",
                          "xtick.color": "#898781", "ytick.color": "#898781"})
@@ -495,14 +521,14 @@ def plot_workload(name, spec, kinds, scored, configs, grid, p99, sload, segs):
     h, lab = axes[0].get_legend_handles_labels()
     fig.legend(h, lab, loc="upper center", ncol=min(len(lab), 10), frameon=False, fontsize=8.5,
                bbox_to_anchor=(0.5, 1.06))
-    fig.suptitle("%s: %s" % (name, spec.get("title", "")), x=0.01, ha="left", y=1.14,
+    fig.suptitle(suptitle, x=0.01, ha="left", y=1.14,
                  fontsize=10.5, color="#0b0b0b")
     fig.tight_layout()
     savefig(fig, "v2-%s" % name)
 
 
 def knee_levels(rows, bound):
-    """W1's pass rule per run and level: {(config, rps): {repeat: passed}},
+    """The overhead workload's pass rule per run and level: {(config, rps): {repeat: passed}},
     passed = the level did not fail, has zero drops and p99 <= bound us."""
     ok = defaultdict(dict)
     for r in rows:
@@ -520,7 +546,7 @@ def knee(wid, session, bound=70.0):
     configs = order(set(r["policy"] for r in rows))
     ok = knee_levels(rows, bound)  # (config, rps) -> {repeat: pass}
     grid = sorted(set(int(r["load_rps"]) for r in rows))
-    out = ["# %s, session %s: capacity (knee)" % (wid, session), "",
+    out = ["# %s: capacity (knee)" % label(wid, session), "",
            "Capacity = highest offered load at which every repeat has zero drops and p99 <= "
            "%d us; a fresh server for every level. Each cell: repeats passing / run." % bound, "",
            "| config | capacity | vs fifo | contiguous | " + " | ".join("%.2fM" % (g / 1e6) for g in grid)
@@ -731,7 +757,8 @@ def timesplit(wid, session, kind, variant=None):
     h, lab = axes[0].get_legend_handles_labels()
     fig.legend(h, lab, loc="upper center", ncol=4, frameon=False, fontsize=8.5,
                bbox_to_anchor=(0.5, 1.04))
-    fig.suptitle("%s at rho %.2f: where %s requests spend their time" % (wid, top, kind),
+    fig.suptitle("%s at rho %.2f: where %s requests spend their time" % (
+                     label(wid, session, variant), top, kind),
                  x=0.01, ha="left", y=1.1, fontsize=10.5, color="#0b0b0b")
     fig.tight_layout()
     savefig(fig, "v2-%s-%s%s-split" % (wid, session, "-" + variant if variant else ""))
@@ -762,7 +789,7 @@ def aa_noise(session):
                 sc = [n for n, k in kinds.items() if k.get("scored")]
                 pr = [n for n, k in kinds.items() if not k.get("scored")]
                 out.append("| %s | %s | %s | %s | %s |" % (
-                    wid, ", ".join(group), rho, spread(sc), spread(pr) if pr else "-"))
+                    DISPLAY[wid], ", ".join(group), rho, spread(sc), spread(pr) if pr else "-"))
     return out
 
 
@@ -853,14 +880,14 @@ def numbers(session, cost_session, rerun_session, diag_session):
                 continue
             q = [x["m"] / x["lo"] for x in xs]
             out.append("| %s | %d | %s | %d | %.2f to %.2f | %d |" % (
-                wid, len(xs), role, sum(x["ok"] for x in xs), min(q), max(q),
+                DISPLAY[wid], len(xs), role, sum(x["ok"] for x in xs), min(q), max(q),
                 sum(x["m"] > max(x["lo"], x["hi"]) for x in xs)))
             passing = ["%s %s %.2f" % (x["config"], x["kind"], x["rho"]) for x in xs if x["ok"]]
             if passing and role != "deferred":
                 out.append("| | | passing: %s | | | |" % "; ".join(passing))
     out += ["", "Total: %d of %d cells pass." % (ok, tot), ""]
 
-    # 3. what +rx does to each kind's p99, and W3's conserved mean wait
+    # 3. what +rx does to each kind's p99, and deadlines' conserved mean wait
     out += ["## +rx against the same policy without it, per kind, at rho 0.9", "",
             "Per-repeat paired ratios p99(X+rx) / p99(X), and the paired rule's verdict.", "",
             "| workload | policy X | kind | scored | ratios | verdict |", "|---|---|---|---|---|---|"]
@@ -877,7 +904,7 @@ def numbers(session, cost_session, rerun_session, diag_session):
             for k in spec["kinds"]:
                 v, rr = paired(p99[(c + "+rx", k["name"])], p99[(c, k["name"])])
                 out.append("| %s | %s | %s | %s | %s | %s |" % (
-                    wid, c, k["name"], "yes" if k.get("scored") else "no",
+                    DISPLAY[wid], c, k["name"], "yes" if k.get("scored") else "no",
                     ", ".join("%.3f" % x for x in rr), v))
                 rxv[{"lower": "lower", "higher": "higher"}.get(v, "tie or inconclusive")] += rr
                 rxn[{"lower": "lower", "higher": "higher"}.get(v, "tie or inconclusive")] += 1
@@ -905,7 +932,7 @@ def numbers(session, cost_session, rerun_session, diag_session):
             ref = "fifo+rx" if "+rx" in c else "fifo"
             for rho in grid:
                 (devrx if "+rx" in c else dev).append((mw(c, rho) / mw(ref, rho) - 1, c, rho))
-        out += ["## W3: mean wait across orders (Kleinrock's conservation law)", "",
+        out += ["## deadlines: mean wait across orders (Kleinrock's conservation law)", "",
                 "Request-weighted mean wait (mean minus min latency, median of repeats per kind) "
                 "of each configuration against fifo's (fifo+rx's for +rx configurations), at "
                 "every load.", "",
@@ -934,8 +961,8 @@ def numbers(session, cost_session, rerun_session, diag_session):
                 bad += 1
                 worst = max(worst, e)
     out += ["## Timing outliers", "",
-            "Segments rows (one per configuration, load, kind and repeat) of W2a, W2b, W3, W4, "
-            "W6 and W5 cores2/4/6, session %s, in which at least one request's server "
+            "Segments rows (one per configuration, load, kind and repeat) of duration, class, "
+            "deadlines, duration-mislabeled, mixed and cores (cores2/4/6), session %s, in which at least one request's server "
             "timestamps disagree with the client's own latency by more than 5 us "
             "(tscerr_max): %d of %d, up to %.0f us." % (session, bad, n, worst), ""]
 
@@ -946,7 +973,7 @@ def numbers(session, cost_session, rerun_session, diag_session):
         ctr = []
     if ctr:
         k = spec["server_kthreads"]
-        out += ["## In-run pick cost (W2b, session %s, runtime_sched_stats on)" % cost_session,
+        out += ["## In-run pick cost (class, session %s, runtime_sched_stats on)" % cost_session,
                 "", "cycles per call = pick_cycles / pick_calls (each call is timed by two "
                 "clock reads, included); threads per pick = pick_scanned / picks; CPU share = "
                 "pick_cycles / (tsc x %d kthreads)." % k, "",
@@ -973,8 +1000,8 @@ def numbers(session, cost_session, rerun_session, diag_session):
                     min(key89), max(key89), min(key), max(key), 100 * max(cpu)),
                 "- threads per pick at rho 0.8-0.9: %.1f to %.1f" % (min(tpp), max(tpp)), ""]
 
-    # 6. W5 burst
-    out += ["## W5 burst (2 guaranteed + 2 burstable cores, a batch job)", "",
+    # 6. cores, burst variant
+    out += ["## cores, burst variant (2 guaranteed + 2 burstable cores, a batch job)", "",
             "collapsed = the level failed, a request was never answered (p99 inf), or p99 > "
             "100 ms; healthy = not collapsed. cores = the server's cores in use, "
             "(program_cycles + sched_cycles) / tsc. batch = the batch job's work rate "

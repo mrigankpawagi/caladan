@@ -1,4 +1,4 @@
-# w6-mixed-hints, session v2
+# mixed (w6-mixed-hints, session v2)
 
 Every hint given, class and deadline disagree: NORMAL bulk work due before HIGH loose requests
 

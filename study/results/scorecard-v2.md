@@ -2,7 +2,7 @@
 
 SLO-load (median of repeats; >= means it never crossed within the grid, followed by the pre-registered tie-break in brackets: the worst scored p99/SLO at rho 0.9, lower is better). Workloads ordered by the information they need. Cells marked = must tie with the others marked = in the same column by construction.
 
-| config | W2b class | W3 deadline | W2a size | W4 wrong size | W6 all hints |
+| config | class | deadlines | duration | duration-mislabeled | mixed |
 |---|---|---|---|---|---|
 | fifo | 0.72 = | 0.76 = | 0.72 = | 0.72 = | 0.72 |
 | fifo+rx | 0.72 | 0.76 | - | - | 0.72 |

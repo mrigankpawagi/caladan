@@ -1,6 +1,6 @@
-# w2a-hol-service, session v2
+# duration (w2a-hol-service, session v2)
 
-Size only: 5 us vs 50 us requests, no class, no deadline
+Duration only: 5 us vs 50 us requests, no class, no deadline
 
 Scored kinds: short, long (SLO short 100 us, long 550 us). Price: none. 3 repeats; configurations in ladder order.
 

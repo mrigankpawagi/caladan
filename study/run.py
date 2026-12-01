@@ -374,7 +374,7 @@ def main():
     ap.add_argument("--variant", help="apply this entry of the workload's variants")
     ap.add_argument("--iok-extra", default="", help="extra IOKernel arguments, e.g. 'stats'")
     ap.add_argument("--rps", help="comma-separated offered loads replacing the workload's "
-                    "(e.g. a W1 stage-2 refinement inside a bracket)")
+                    "(e.g. a stage-2 refinement of the overhead knee inside a bracket)")
     ap.add_argument("--stats", default="off", choices=["on", "off"],
                     help="runtime_sched_stats: per-pick counters (they cost a scan per "
                     "pick, so measurement runs leave them off; timing comes from Segments)")

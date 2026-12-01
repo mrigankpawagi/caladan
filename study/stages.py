@@ -24,6 +24,7 @@ from collections import defaultdict
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from lib.queueing import predictions  # noqa: E402
+from v2 import DISPLAY  # noqa: E402
 
 FIFO_CELLS = ["w2b-hol-class", "w3-deadlines", "w6-mixed-hints", "w2a-hol-service",
               "w4-wrong-hints"]
@@ -86,7 +87,7 @@ def main():
             nom = predictions(spec, cal, rho)["fifo"][kn] - predictions(spec, cal, 0.5)["fifo"][kn]
             bus = predictions(spec, cal, bf)["fifo"][kn] - predictions(spec, cal, b0)["fifo"][kn]
             out.append("| %s | %s | %.2f | %.3f | %.1f | %.1f (%+.0f%%) | %.1f (%+.0f%%) |" % (
-                wid, kn, rho, bf, m, nom, 100 * (nom - m) / m, bus, 100 * (bus - m) / m))
+                DISPLAY[wid], kn, rho, bf, m, nom, 100 * (nom - m) / m, bus, 100 * (bus - m) / m))
 
     out += ["", "## 2. Post hoc: the runqueue stage of favoured kinds at rho 0.9", "",
             "dwait minus the growth of send->enqueue (the stage every policy shares), against "
@@ -104,7 +105,7 @@ def main():
             q = dwait(mean, svc, 0.9, kn, minus=inn)
             lo, hi = P[pol][kn] - P0[pol][kn], C[pol][kn] - C0[pol][kn]
             out.append("| %s | %s | %s | %.3f | %.1f | %.1f | %.1f | %.1f | %s |" % (
-                wid, pol, kn, bf, d, q, lo, hi, "yes" if lo <= q <= hi else "no"))
+                DISPLAY[wid], pol, kn, bf, d, q, lo, hi, "yes" if lo <= q <= hi else "no"))
     path = os.path.join(HERE, "results", "stages-%s.md" % session)
     with open(path, "w") as f:
         f.write("\n".join(out) + "\n")

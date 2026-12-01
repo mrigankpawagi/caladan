@@ -1,6 +1,6 @@
-# w4-wrong-hints, session v2
+# duration-mislabeled (w4-wrong-hints, session v2)
 
-Wrong sizes: W2a with 10% of long requests claiming to be short
+Wrong durations: the duration workload with 10% of long requests claiming to be short
 
 Scored kinds: short, long, liar (SLO short 100 us, long 550 us, liar 550 us). Price: none. 3 repeats; configurations in ladder order.
 

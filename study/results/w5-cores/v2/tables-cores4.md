@@ -1,6 +1,6 @@
-# w5-cores (cores4), session v2
+# cores (w5-cores, variant cores4, session v2)
 
-W2b's traffic on 2, 4 and 6 cores, and on 2 guaranteed + 2 burstable cores next to a batch job
+The class workload's traffic on 2, 4 and 6 cores, and on 2 guaranteed + 2 burstable cores next to a batch job
 
 Scored kinds: short (SLO short 100 us). Price: long. 3 repeats; configurations in ladder order.
 

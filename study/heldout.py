@@ -5,17 +5,20 @@ queueing explanation").
 The send->enqueue stage is taken to be FIFO and the same under every
 policy. Its mean (Segments "in", policies without +rx) is tested two ways:
 
-1. Two functional forms, both fitted on W2b only (all policies without +rx,
+Workloads are named by their display names (v2.DISPLAY maps them to the ids).
+
+1. Two functional forms, both fitted on class only (all policies without +rx,
    every load) and both reported, so the better one's error is optimistic:
      - linear in the per-core residual work R = rho E[S^2] / 2E[S]
      - the Pollaczek-Khinchine wait shape R / (1 - rho)
-   Only W3 has a different service mix, so only W3 tests the form. W2a, W4,
-   W6 and W5's 2- and 6-core variants share W2b's mix, and the forms ignore
-   the core count.
-2. So for those, the direct test: their measured stage against W2b's
-   measured stage at the same rho. W2a, W4 and W6 run other policies on
-   W2b's cores and mix (does the stage depend on policy?); cores2 and
-   cores6 change only the core count (does it depend on core count?).
+   Only deadlines has a different service mix, so only deadlines tests the
+   form. duration, duration-mislabeled, mixed and cores' 2- and 6-core
+   variants share class's mix, and the forms ignore the core count.
+2. So for those, the direct test: their measured stage against class's
+   measured stage at the same rho. duration, duration-mislabeled and mixed
+   run other policies on class's cores and mix (does the stage depend on
+   policy?); cores2 and cores6 change only the core count (does it depend
+   on core count?).
 
   ./heldout.py [session]   -> results/heldout-<session>.md (default session: v2)
 """
@@ -29,17 +32,18 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from lib.queueing import service_moments  # noqa: E402
+from v2 import DISPLAY  # noqa: E402
 
 # the two forms tested: the per-core residual work R, and the P-K FIFO wait
 FORMS = {"residual R": lambda rho, es, es2: rho * es2 / (2 * es),
          "P-K wait R/(1-rho)": lambda rho, es, es2: rho * es2 / (2 * es) / (1 - rho)}
 HELD_OUT = [("w3-deadlines", None), ("w6-mixed-hints", None), ("w2a-hol-service", None),
             ("w4-wrong-hints", None), ("w5-cores", "cores2"), ("w5-cores", "cores6")]
-# the direct comparison with W2b's measurement: group label -> members
-SAME_MIX = [("W2a, W4, W6 (other policies, same cores and mix)",
+# the direct comparison with class's measurement: group label -> members
+SAME_MIX = [("duration, duration-mislabeled, mixed (other policies, same cores and mix)",
              [("w2a-hol-service", None), ("w4-wrong-hints", None), ("w6-mixed-hints", None)]),
-            ("W5 cores2 (2 cores)", [("w5-cores", "cores2")]),
-            ("W5 cores6 (6 cores)", [("w5-cores", "cores6")])]
+            ("cores, cores2 (2 cores)", [("w5-cores", "cores2")]),
+            ("cores, cores6 (6 cores)", [("w5-cores", "cores6")])]
 
 
 def measured(session, wid, variant=None):
@@ -62,7 +66,7 @@ def measured(session, wid, variant=None):
 
 
 def label(wid, variant):
-    return wid + (" " + variant if variant else "")
+    return DISPLAY[wid] + (", " + variant if variant else "")
 
 
 def main():
@@ -79,7 +83,7 @@ def main():
         b = sum((x - mx) * (y - my) for x, y in pts) / sum((x - mx) ** 2 for x, _ in pts)
         a = my - b * mx
         out += ["## Form: in = a + b x %s" % fname, "",
-                "Fit on W2b: in = %.2f + %.3f x" % (a, b), "",
+                "Fit on class: in = %.2f + %.3f x" % (a, b), "",
                 "| held-out | rho | x | predicted in | measured in | error |",
                 "|---|---|---|---|---|---|"]
         errs, per = [], {}
@@ -102,9 +106,9 @@ def main():
             100 * max(abs(e) for e in errs)), ""]
 
     _, _, base = data[("w2b-hol-class", None)]
-    out += ["## Direct test: measured against W2b's measurement at the same rho", "",
-            "difference = (measured - W2b's) / W2b's.", "",
-            "| group | rho | measured | W2b | difference |", "|---|---|---|---|---|"]
+    out += ["## Direct test: measured against class's measurement at the same rho", "",
+            "difference = (measured - class's) / class's.", "",
+            "| group | rho | measured | class | difference |", "|---|---|---|---|---|"]
     summary = []
     for g, members in SAME_MIX:
         diffs = []

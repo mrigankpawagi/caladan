@@ -13,23 +13,23 @@ measured / pooled = measured dwait over the pooled prediction. fifo-like = fifo 
 
 | workload | cells | role | passing | measured / pooled | above per-core bound |
 |---|---|---|---|---|---|
-| w2b-hol-class | 12 | fifo-like | 0 | 1.28 to 1.48 | 0 |
-| w2b-hol-class | 9 | favoured | 0 | 3.74 to 5.55 | 9 |
-| w2b-hol-class | 9 | deferred | 9 | 1.08 to 1.40 | 0 |
-| w3-deadlines | 12 | fifo-like | 0 | 1.68 to 1.99 | 0 |
-| w3-deadlines | 9 | favoured | 0 | 5.81 to 11.02 | 9 |
-| w3-deadlines | 9 | deferred | 9 | 1.50 to 1.83 | 0 |
-| w2a-hol-service | 24 | fifo-like | 0 | 1.26 to 1.50 | 0 |
-| w2a-hol-service | 3 | favoured | 0 | 3.77 to 5.43 | 3 |
-| w2a-hol-service | 3 | deferred | 3 | 1.11 to 1.31 | 0 |
-| w4-wrong-hints | 36 | fifo-like | 3 | 1.25 to 1.55 | 0 |
+| class | 12 | fifo-like | 0 | 1.28 to 1.48 | 0 |
+| class | 9 | favoured | 0 | 3.74 to 5.55 | 9 |
+| class | 9 | deferred | 9 | 1.08 to 1.40 | 0 |
+| deadlines | 12 | fifo-like | 0 | 1.68 to 1.99 | 0 |
+| deadlines | 9 | favoured | 0 | 5.81 to 11.02 | 9 |
+| deadlines | 9 | deferred | 9 | 1.50 to 1.83 | 0 |
+| duration | 24 | fifo-like | 0 | 1.26 to 1.50 | 0 |
+| duration | 3 | favoured | 0 | 3.77 to 5.43 | 3 |
+| duration | 3 | deferred | 3 | 1.11 to 1.31 | 0 |
+| duration-mislabeled | 36 | fifo-like | 3 | 1.25 to 1.55 | 0 |
 | | | passing: prio short 0.80; prio long 0.80; prio liar 0.80 | | | |
-| w4-wrong-hints | 6 | favoured | 0 | 3.59 to 5.17 | 6 |
-| w4-wrong-hints | 3 | deferred | 3 | 1.08 to 1.22 | 0 |
-| w6-mixed-hints | 9 | fifo-like | 0 | 1.29 to 1.50 | 0 |
-| w6-mixed-hints | 24 | favoured | 4 | 2.34 to 6.07 | 20 |
+| duration-mislabeled | 6 | favoured | 0 | 3.59 to 5.17 | 6 |
+| duration-mislabeled | 3 | deferred | 3 | 1.08 to 1.22 | 0 |
+| mixed | 9 | fifo-like | 0 | 1.29 to 1.50 | 0 |
+| mixed | 24 | favoured | 4 | 2.34 to 6.07 | 20 |
 | | | passing: edf tight 0.80; edf bulk 0.80; edf tight 0.85; edf bulk 0.85 | | | |
-| w6-mixed-hints | 12 | deferred | 9 | 0.68 to 1.35 | 0 |
+| mixed | 12 | deferred | 9 | 0.68 to 1.35 | 0 |
 
 Total: 40 of 180 cells pass.
 
@@ -39,52 +39,52 @@ Per-repeat paired ratios p99(X+rx) / p99(X), and the paired rule's verdict.
 
 | workload | policy X | kind | scored | ratios | verdict |
 |---|---|---|---|---|---|
-| w2b-hol-class | fifo | short | yes | 0.979, 1.048, 1.089 | inconclusive |
-| w2b-hol-class | fifo | long | no | 0.972, 1.037, 1.066 | inconclusive |
-| w2b-hol-class | prio | short | yes | 0.706, 0.714, 0.714 | lower |
-| w2b-hol-class | prio | long | no | 0.966, 1.239, 1.124 | inconclusive |
-| w2b-hol-class | prio_edf | short | yes | 0.706, 0.706, 0.706 | lower |
-| w2b-hol-class | prio_edf | long | no | 0.903, 0.987, 1.036 | inconclusive |
-| w2b-hol-class | hinted | short | yes | 0.706, 0.714, 0.714 | lower |
-| w2b-hol-class | hinted | long | no | 1.010, 1.040, 1.095 | inconclusive |
-| w2b-hol-class | edf | short | yes | 1.134, 1.230, 1.142 | higher |
-| w2b-hol-class | edf | long | no | 1.106, 1.218, 1.112 | higher |
-| w3-deadlines | fifo | tight | yes | 1.197, 1.069, 1.083 | higher |
-| w3-deadlines | fifo | loose | yes | 1.197, 1.062, 1.075 | higher |
-| w3-deadlines | prio | tight | yes | 1.096, 1.180, 1.060 | higher |
-| w3-deadlines | prio | loose | yes | 1.113, 1.180, 1.068 | higher |
-| w3-deadlines | prio_edf | tight | yes | 0.516, 0.516, 0.516 | lower |
-| w3-deadlines | prio_edf | loose | yes | 1.153, 1.161, 1.248 | higher |
-| w3-deadlines | hinted | tight | yes | 0.516, 0.516, 0.516 | lower |
-| w3-deadlines | hinted | loose | yes | 1.238, 1.226, 1.462 | higher |
-| w3-deadlines | edf | tight | yes | 0.516, 0.516, 0.516 | lower |
-| w3-deadlines | edf | loose | yes | 1.342, 1.236, 1.149 | higher |
-| w2a-hol-service | hinted | short | yes | 0.706, 0.706, 0.706 | lower |
-| w2a-hol-service | hinted | long | yes | 1.125, 1.084, 0.977 | inconclusive |
-| w4-wrong-hints | hinted | short | yes | 0.823, 0.842, 0.842 | lower |
-| w4-wrong-hints | hinted | long | yes | 1.040, 1.034, 1.121 | inconclusive |
-| w4-wrong-hints | hinted | liar | yes | 0.886, 0.880, 0.887 | lower |
-| w6-mixed-hints | fifo | tight | yes | 1.075, 1.133, 1.142 | higher |
-| w6-mixed-hints | fifo | loose | yes | 1.073, 1.129, 1.135 | higher |
-| w6-mixed-hints | fifo | bulk | no | 1.054, 1.120, 1.118 | higher |
-| w6-mixed-hints | prio | tight | yes | 0.706, 0.706, 0.706 | lower |
-| w6-mixed-hints | prio | loose | yes | 0.706, 0.706, 0.706 | lower |
-| w6-mixed-hints | prio | bulk | no | 1.079, 1.100, 1.111 | higher |
-| w6-mixed-hints | prio_edf | tight | yes | 0.707, 0.707, 0.707 | lower |
-| w6-mixed-hints | prio_edf | loose | yes | 0.747, 0.747, 0.747 | lower |
-| w6-mixed-hints | prio_edf | bulk | no | 1.036, 1.232, 1.089 | inconclusive |
-| w6-mixed-hints | hinted | tight | yes | 0.707, 0.707, 0.707 | lower |
-| w6-mixed-hints | hinted | loose | yes | 0.747, 0.747, 0.747 | lower |
-| w6-mixed-hints | hinted | bulk | no | 1.072, 1.089, 1.037 | inconclusive |
-| w6-mixed-hints | edf | tight | yes | 1.033, 1.062, 1.027 | inconclusive |
-| w6-mixed-hints | edf | loose | yes | 1.011, 1.046, 1.026 | tie |
-| w6-mixed-hints | edf | bulk | no | 1.016, 1.049, 1.045 | tie |
+| class | fifo | short | yes | 0.979, 1.048, 1.089 | inconclusive |
+| class | fifo | long | no | 0.972, 1.037, 1.066 | inconclusive |
+| class | prio | short | yes | 0.706, 0.714, 0.714 | lower |
+| class | prio | long | no | 0.966, 1.239, 1.124 | inconclusive |
+| class | prio_edf | short | yes | 0.706, 0.706, 0.706 | lower |
+| class | prio_edf | long | no | 0.903, 0.987, 1.036 | inconclusive |
+| class | hinted | short | yes | 0.706, 0.714, 0.714 | lower |
+| class | hinted | long | no | 1.010, 1.040, 1.095 | inconclusive |
+| class | edf | short | yes | 1.134, 1.230, 1.142 | higher |
+| class | edf | long | no | 1.106, 1.218, 1.112 | higher |
+| deadlines | fifo | tight | yes | 1.197, 1.069, 1.083 | higher |
+| deadlines | fifo | loose | yes | 1.197, 1.062, 1.075 | higher |
+| deadlines | prio | tight | yes | 1.096, 1.180, 1.060 | higher |
+| deadlines | prio | loose | yes | 1.113, 1.180, 1.068 | higher |
+| deadlines | prio_edf | tight | yes | 0.516, 0.516, 0.516 | lower |
+| deadlines | prio_edf | loose | yes | 1.153, 1.161, 1.248 | higher |
+| deadlines | hinted | tight | yes | 0.516, 0.516, 0.516 | lower |
+| deadlines | hinted | loose | yes | 1.238, 1.226, 1.462 | higher |
+| deadlines | edf | tight | yes | 0.516, 0.516, 0.516 | lower |
+| deadlines | edf | loose | yes | 1.342, 1.236, 1.149 | higher |
+| duration | hinted | short | yes | 0.706, 0.706, 0.706 | lower |
+| duration | hinted | long | yes | 1.125, 1.084, 0.977 | inconclusive |
+| duration-mislabeled | hinted | short | yes | 0.823, 0.842, 0.842 | lower |
+| duration-mislabeled | hinted | long | yes | 1.040, 1.034, 1.121 | inconclusive |
+| duration-mislabeled | hinted | liar | yes | 0.886, 0.880, 0.887 | lower |
+| mixed | fifo | tight | yes | 1.075, 1.133, 1.142 | higher |
+| mixed | fifo | loose | yes | 1.073, 1.129, 1.135 | higher |
+| mixed | fifo | bulk | no | 1.054, 1.120, 1.118 | higher |
+| mixed | prio | tight | yes | 0.706, 0.706, 0.706 | lower |
+| mixed | prio | loose | yes | 0.706, 0.706, 0.706 | lower |
+| mixed | prio | bulk | no | 1.079, 1.100, 1.111 | higher |
+| mixed | prio_edf | tight | yes | 0.707, 0.707, 0.707 | lower |
+| mixed | prio_edf | loose | yes | 0.747, 0.747, 0.747 | lower |
+| mixed | prio_edf | bulk | no | 1.036, 1.232, 1.089 | inconclusive |
+| mixed | hinted | tight | yes | 0.707, 0.707, 0.707 | lower |
+| mixed | hinted | loose | yes | 0.747, 0.747, 0.747 | lower |
+| mixed | hinted | bulk | no | 1.072, 1.089, 1.037 | inconclusive |
+| mixed | edf | tight | yes | 1.033, 1.062, 1.027 | inconclusive |
+| mixed | edf | loose | yes | 1.011, 1.046, 1.026 | tie |
+| mixed | edf | bulk | no | 1.016, 1.049, 1.045 | tie |
 
 - lower: 15 cells, per-repeat ratios 0.516 to 0.887
 - higher: 13 cells, per-repeat ratios 1.054 to 1.462
 - tie or inconclusive: 12 cells, per-repeat ratios 0.903 to 1.239
 
-## W3: mean wait across orders (Kleinrock's conservation law)
+## deadlines: mean wait across orders (Kleinrock's conservation law)
 
 Request-weighted mean wait (mean minus min latency, median of repeats per kind) of each configuration against fifo's (fifo+rx's for +rx configurations), at every load.
 
@@ -93,9 +93,9 @@ Request-weighted mean wait (mean minus min latency, median of repeats per kind) 
 
 ## Timing outliers
 
-Segments rows (one per configuration, load, kind and repeat) of W2a, W2b, W3, W4, W6 and W5 cores2/4/6, session v2, in which at least one request's server timestamps disagree with the client's own latency by more than 5 us (tscerr_max): 306 of 2232, up to 246 us.
+Segments rows (one per configuration, load, kind and repeat) of duration, class, deadlines, duration-mislabeled, mixed and cores (cores2/4/6), session v2, in which at least one request's server timestamps disagree with the client's own latency by more than 5 us (tscerr_max): 306 of 2232, up to 246 us.
 
-## In-run pick cost (W2b, session v2cost, runtime_sched_stats on)
+## In-run pick cost (class, session v2cost, runtime_sched_stats on)
 
 cycles per call = pick_cycles / pick_calls (each call is timed by two clock reads, included); threads per pick = pick_scanned / picks; CPU share = pick_cycles / (tsc x 4 kthreads).
 
@@ -135,7 +135,7 @@ cycles per call = pick_cycles / pick_calls (each call is timed by two clock read
 - key policies: 52 to 68 cycles per call at rho 0.8-0.9, 38 to 68 over all loads; at most 0.11% of server CPU
 - threads per pick at rho 0.8-0.9: 1.3 to 2.9
 
-## W5 burst (2 guaranteed + 2 burstable cores, a batch job)
+## cores, burst variant (2 guaranteed + 2 burstable cores, a batch job)
 
 collapsed = the level failed, a request was never answered (p99 inf), or p99 > 100 ms; healthy = not collapsed. cores = the server's cores in use, (program_cycles + sched_cycles) / tsc. batch = the batch job's work rate (units/s). Paired batch ratios: the policy's run against fifo's at the same load and repeat, where both are healthy.
 

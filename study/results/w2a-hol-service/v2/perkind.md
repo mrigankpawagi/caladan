@@ -1,4 +1,4 @@
-# w2a-hol-service, session v2: latency per kind and throughput
+# duration (w2a-hol-service, session v2): latency per kind and throughput
 
 Medians of repeats. sent = requests per second the client sent; answered = responses / requests sent; p99 and mean latency in us.
 

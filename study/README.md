@@ -1,6 +1,20 @@
 # study/: scheduling hints in Caladan
 
-This directory holds a pre-registered study of scheduling policies that read the hints an application attaches to a request (class, deadline, expected service time). It measures a ladder of policies (`fifo`, `prio`, `prio_edf`, `hinted`, and the foil `edf`), with and without processing arrived packets before the runqueue (`+rx`), on six workloads on one CloudLab node, and measures what scheduling costs. The results are in [REPORT.md](REPORT.md).
+This directory holds a pre-registered study of scheduling policies that read the hints an application attaches to a request (class, deadline, duration: the expected service time). It measures a ladder of policies (`fifo`, `prio`, `prio_edf`, `hinted`, and the foil `edf`), with and without processing arrived packets before the runqueue (`+rx`), on six workloads on one CloudLab node, and measures what scheduling costs. The results are in [REPORT.md](REPORT.md).
+
+The workloads are named by what they test. Files, directories and the commands below use their ids, and [DESIGN-v2.md](DESIGN-v2.md) and earlier PR comments use the old names W1–W6:
+
+| workload | file id | old name |
+|---|---|---|
+| class | `w2b-hol-class` | W2b |
+| deadlines | `w3-deadlines` | W3 |
+| duration | `w2a-hol-service` | W2a |
+| duration-mislabeled | `w4-wrong-hints` | W4 |
+| mixed | `w6-mixed-hints` | W6 |
+| cores | `w5-cores` | W5 |
+| overhead | `w1-overhead` | W1 |
+
+The hint DESIGN-v2.md calls *size* (`service_us` in the hints API) is called *duration*.
 
 The code under test (the policies, `runtime_sched_softirq_first`, the `CONFIG_SCHED_TRACE` build option and the loadgen's per-request time split) is in the code PR, [#8](https://github.com/mrigankpawagi/caladan/pull/8) (branch `hint-policies`). This branch adds only `study/` on top of it.
 
@@ -14,7 +28,7 @@ study/
   calibration.json     handler times measured in place (they define rho) and the testbed notes
   nodes.json.example   the harness's node description; copy it to nodes.json (not committed)
   run.py               the harness: runs one workload on the nodes
-  v2.py                the analysis (SLO-load, paired rule, tables, plots, scorecard, W1 knee, cited numbers)
+  v2.py                the analysis (SLO-load, paired rule, tables, plots, scorecard, overhead knee, cited numbers)
   stages.py            the secondary mean-wait check and the runqueue stage
   heldout.py           the held-out test of the send -> enqueue stage
   lib/                 queueing.py (textbook predictions), parse.py (client output), remote.py (ssh to the nodes)
@@ -31,7 +45,7 @@ DESIGN-v2.md names `analyze.predictions()`; that function is now `predictions()`
 | script | what it does | writes |
 |---|---|---|
 | [run.py](run.py) | runs one workload: builds the pushed commit on the node (with `CONFIG_SCHED_TRACE=y`), then runs every configuration × repeat, shuffled per repeat | `results/<workload>/<session>/` |
-| [v2.py](v2.py) | the analysis: SLO-load and the paired rule, per-kind tables, the time split, the scorecard, the W1 knee, the numbers REPORT cites (`./v2.py -h` and its docstring list the modes) | `tables*.md`, `perkind*.md`, `knee.md`, `results/scorecard-*.md`, `results/numbers-*.md`, `plots/` |
+| [v2.py](v2.py) | the analysis: SLO-load and the paired rule, per-kind tables, the time split, the scorecard, the overhead knee, the numbers REPORT cites (`./v2.py -h` and its docstring list the modes) | `tables*.md`, `perkind*.md`, `knee.md`, `results/scorecard-*.md`, `results/numbers-*.md`, `plots/` |
 | [stages.py](stages.py) | the secondary mean-wait check at the measured busy fraction, and the runqueue stage | `results/stages-<session>.md` |
 | [heldout.py](heldout.py) | the held-out test of the send → enqueue stage | `results/heldout-<session>.md` |
 | [lib/queueing.py](lib/queueing.py) | textbook mean-wait predictions (Allen–Cunneen, M/G/1, Cobham) | – |
@@ -50,20 +64,20 @@ DESIGN-v2.md names `analyze.predictions()`; that function is now `predictions()`
 | `counters.csv` | the server runtime's counters per run and load |
 | `meta.json` | the commit measured, settings, shuffled run order, CPU clock |
 | `tables[-<variant>].md`, `perkind[-<variant>].md`, `knee.md` | the analysis outputs REPORT cites |
-| `iok-preempt.csv` | (W5 `diag` only) IOKernel PREEMPT events per run, counted from the raw IOKernel logs |
+| `iok-preempt.csv` | (`w5-cores/diag` only) IOKernel PREEMPT events per run, counted from the raw IOKernel logs |
 | `raw/` | not in the branch: in the data release (below) |
 
 A run is named `<config>__<variant>__r<repeat>`: `<config>` is a policy, optionally with `+rx`, or `stock` (a build with `CONFIG_THREAD_HINTS=n`); `<variant>` is the workload variant (`base` if it has none). The files at the top of `results/` (`scorecard-v2.md`, `numbers-v2.md`, `stages-v2.md`, `heldout-v2.md`) cover every workload.
 
 | session | what | workloads |
 |---|---|---|
-| `v2` | the main runs, 3 repeats (W1: 2, in two stages) | all; W5's burst variant here is the first, invalid run |
-| `v2b` | the W5 burst rerun, a fresh server per level | `w5-cores` (burst) |
+| `v2` | the main runs, 3 repeats (overhead: 2, in two stages) | all; the burst variant of cores here is the first, invalid run |
+| `v2b` | the rerun of the burst variant of cores, a fresh server per level | `w5-cores` (burst) |
 | `v2cost` | per-pick counters on (`--stats on`), 1 repeat | `w2b-hol-class` |
 | `diag` | burst diagnostic: fifo at ρ = 0.7, 6 runs, IOKernel stats on | `w5-cores` (burst) |
 | `cal` | in-place handler times; whether the client keeps up | `cal-handler`, `cal-client` |
 
-The W1 workload file's `knee_rule` note cites session `s1`; that session belongs to the earlier exploratory version, which is in this branch's history.
+The overhead workload file's `knee_rule` note cites session `s1`; that session belongs to the earlier exploratory version, which is in this branch's history.
 
 ## Raw data
 
@@ -84,7 +98,7 @@ No command in [REPORT.md](REPORT.md#reproducing) needs it: the analysis reads on
 - `plots/v2-scorecard-<session>.png`: SLO-load of every configuration on every workload
 - `plots/pickbench.png`: cycles per pick
 
-## The W1 knee search (two stages)
+## The overhead knee search (two stages)
 
 ```
 ./run.py workloads/w1-overhead.json --session S --repeats 2        # stage 1: the 40 k grid

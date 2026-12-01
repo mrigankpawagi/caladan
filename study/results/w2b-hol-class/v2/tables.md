@@ -1,4 +1,4 @@
-# w2b-hol-class, session v2
+# class (w2b-hol-class, session v2)
 
 Class only: short requests HIGH, long NORMAL
 

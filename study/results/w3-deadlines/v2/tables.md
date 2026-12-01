@@ -1,4 +1,4 @@
-# w3-deadlines, session v2
+# deadlines (w3-deadlines, session v2)
 
 Deadline within a class: equal work, 50 us vs 500 us deadlines, all HIGH
 
