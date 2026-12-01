@@ -20,6 +20,25 @@ study/
   nodes.json.example  copy to nodes.json
 ```
 
+## A fresh node pair (CloudLab xl170, Ubuntu 22.04)
+
+On both nodes of the pair (once per pair; run.py then builds the tested commit itself):
+
+```
+sudo apt-get update && sudo apt-get install -y make gcc cmake pkg-config libnl-3-dev libnl-route-3-dev \
+  libnuma-dev uuid-dev libssl-dev libaio-dev libcunit1-dev libclang-dev libncurses-dev meson \
+  python3-pyelftools libarchive-dev nettle-dev libacl1-dev liblzma-dev libzstd-dev liblz4-dev \
+  libbz2-dev zlib1g-dev libxml2-dev
+curl https://sh.rustup.rs -sSf | sh -s -- -y --default-toolchain=nightly
+git clone https://github.com/mrigankpawagi/caladan.git ~/caladan && cd ~/caladan
+git checkout study-final-sync && make submodules
+make -C ksched clean && make -C ksched && sudo ./scripts/setup_machine.sh nouintr   # Broadwell: no user interrupts
+ethtool -i $(ip -o -4 addr | awk '/10\.10\.1\./{print $2}') | grep firmware      # ConnectX-4 Lx: need >= 14.32
+lspci | grep -i mellanox                                                          # nic_pci for nodes.json
+```
+
+`setup_machine.sh` (ksched, sysctls) must be rerun after a reboot. A node with firmware 14.18 cannot run DPDK: swap it before calibrating.
+
 ## Before running
 
 1. Each node pair (server and client) with Caladan's prerequisites (DPDK with the NIC, hugepages, Rust toolchain for `apps/loadgen`) and the repository cloned at `repo` on both; xl170 NICs need ConnectX-4 Lx firmware ≥ 14.32 (14.18 fails DPDK). Copy `nodes.json.example` to `nodes.json` and fill it in: one entry per pair under `"pairs"` (`A`, `B`: ssh targets, LAN IPs, NIC PCI address); shared keys (`iokernel_args`, `repo`, ...) at the top level. `--pair A` selects a pair (with one pair it is the default); the pair is recorded with every run (`meta.json`) and cell (`cells.csv`, column `pair`).
