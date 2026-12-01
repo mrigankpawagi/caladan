@@ -88,7 +88,12 @@ pub struct Packet {
     completion_server_tsc: Option<u64>,
     completion_time: Option<Duration>,
     /// Client rdtsc when the request was sent and its reply received, and the
-    /// server's timing from the reply (for the Segments breakdown).
+    /// server's timing from the reply (for the Segments breakdown). With
+    /// client and server on two nodes the two TSCs are unrelated: the
+    /// Segments parts "in" (send -> enqueue) and "out" (end -> receive) each
+    /// mix the two clocks and are meaningless alone, but in + out = (receive
+    /// - send) - rq - svc is exact; rq and svc (server TSC differences) and
+    /// lag (client clock) are exact on their own.
     send_tsc: u64,
     recv_tsc: u64,
     stamps: Option<payload::Stamps>,
@@ -565,6 +570,8 @@ pub struct AppConfig {
     pub calibrate: Option<u64>,
     pub world_size: usize,
     pub rank: usize,
+    /// --conn-weights: relative request rate of each connection (None: equal).
+    pub conn_weights: Option<Vec<f64>>,
 }
 
 impl AppConfig {
@@ -577,6 +584,19 @@ impl AppConfig {
         self.hintmap_spec
             .as_ref()
             .map(|s| HintMap::parse(s).unwrap())
+    }
+
+    /// Factor on connection `i`'s inter-arrival times: with --conn-weights,
+    /// connection i sends rate x w_i / sum(w), so its mean gap is the
+    /// schedule's (rate / n per connection) times sum(w) / (n w_i).
+    fn arrival_scale(&self, i: usize) -> f64 {
+        match &self.conn_weights {
+            None => 1.0,
+            Some(w) => {
+                let sum: f64 = w.iter().sum();
+                sum / (w.len() as f64 * w[i])
+            }
+        }
     }
 
     fn split(&self) -> Vec<AppConfig> {
@@ -639,6 +659,9 @@ struct ScheduleResult {
     trace: Option<Vec<TraceResult>>,
     /// Per-group results (empty unless the output is grouped).
     groups: BTreeMap<GroupKey, GroupResult>,
+    /// Answered requests with server timing, per server RX kthread (the
+    /// kthread whose RX queue the request arrived on).
+    rx_kthreads: BTreeMap<u8, usize>,
 }
 
 fn memcached_preload_worker(
@@ -1050,6 +1073,69 @@ fn process_result_final(
                 errs.iter().cloned().fold(0.0f32, f32::max)
             );
         }
+        // exact request counts (sent/answered) over the measured requests
+        let mut line = format!("Counts: all={}/{}", sent_count, response_count);
+        for (_, name, g) in named
+            .iter()
+            .filter(|(k, _, _)| matches!(k, GroupKey::Kind(_)))
+        {
+            line += &format!(" {}={}/{}", name, g.sent, g.responses);
+        }
+        println!("{}", line);
+        // tails of the two server-side parts that are exact on any setup:
+        // runqueue wait and handler time
+        for (_, name, g) in named
+            .iter()
+            .filter(|(k, _, _)| matches!(k, GroupKey::Kind(_)))
+        {
+            if g.segs.is_empty() {
+                continue;
+            }
+            let tail = |i: usize| {
+                let mut v: Vec<f32> = g.segs.iter().map(|s| s[i]).collect();
+                v.sort_by(|a, b| a.partial_cmp(b).unwrap());
+                (v[((v.len() - 1) as f64 * 0.999) as usize], v[v.len() - 1])
+            };
+            let (rq999, rqmax) = tail(2);
+            let (svc999, svcmax) = tail(3);
+            println!(
+                "Waits: {} n={} rq_p999={:.2} rq_max={:.2} svc_p999={:.2} svc_max={:.2}",
+                name,
+                g.segs.len(),
+                rq999,
+                rqmax,
+                svc999,
+                svcmax
+            );
+        }
+        // where requests arrived on the server: answered requests per RX
+        // kthread, and each connection's (most frequent) RX kthread
+        let mut rx: BTreeMap<u8, usize> = BTreeMap::new();
+        for res in &results {
+            for (k, v) in &res.rx_kthreads {
+                *rx.entry(*k).or_insert(0) += v;
+            }
+        }
+        if !rx.is_empty() {
+            let cells: Vec<String> = rx.iter().map(|(k, v)| format!("{}={}", k, v)).collect();
+            println!("RxKthreads: {}", cells.join(" "));
+            let cells: Vec<String> = results
+                .iter()
+                .enumerate()
+                .map(|(i, res)| {
+                    // the most frequent; ties go to the lowest kthread
+                    let top = res
+                        .rx_kthreads
+                        .iter()
+                        .max_by_key(|(k, v)| (**v, std::cmp::Reverse(**k)));
+                    match top {
+                        Some((k, _)) => format!("{}={}", i, k),
+                        None => format!("{}=-", i),
+                    }
+                })
+                .collect();
+            println!("ConnRx: {}", cells.join(" "));
+        }
     }
 
     if let Some(deltas) = rt_stat_deltas {
@@ -1130,8 +1216,15 @@ fn process_result(sched: &RequestSchedule, packets: &mut [Packet]) -> Option<Sch
     let mut dropped = 0;
     let mut latencies = BTreeMap::new();
     let mut groups: BTreeMap<GroupKey, GroupResult> = BTreeMap::new();
+    let mut rx_kthreads: BTreeMap<u8, usize> = BTreeMap::new();
     let grouped = sched.groups.grouped();
     for p in packets.iter() {
+        if let (Some(start), Some(end), Some(s)) = (p.actual_start, p.completion_time, p.stamps)
+        {
+            if end != start {
+                *rx_kthreads.entry(s.rx_kthread).or_insert(0) += 1;
+            }
+        }
         if grouped && p.actual_start.is_some() {
             let deadline_us = sched.kinds.kinds[p.kind as usize].deadline_us;
             let latency = match (p.actual_start, p.completion_time) {
@@ -1232,12 +1325,18 @@ fn process_result(sched: &RequestSchedule, packets: &mut [Packet]) -> Option<Sch
         last_send: last_send,
         latencies: latencies,
         groups: groups,
+        rx_kthreads: rx_kthreads,
         first_tsc: first_tsc,
         trace: trace,
     })
 }
 
-fn gen_packets_for_schedule(schedules: &Arc<Vec<RequestSchedule>>) -> (Vec<Packet>, Vec<usize>) {
+/// The packets of one connection. `arrival_scale` multiplies every
+/// inter-arrival time (1.0: the schedule's own rate; see --conn-weights).
+fn gen_packets_for_schedule(
+    schedules: &Arc<Vec<RequestSchedule>>,
+    arrival_scale: f64,
+) -> (Vec<Packet>, Vec<usize>) {
     let mut packets: Vec<Packet> = Vec::new();
     let mut rng: Mt64 = Mt64::new(rand::thread_rng().gen::<u64>());
     let mut sched_boundaries = Vec::new();
@@ -1255,7 +1354,13 @@ fn gen_packets_for_schedule(schedules: &Arc<Vec<RequestSchedule>>) -> (Vec<Packe
                 ..Default::default()
             });
 
-            let nxt = last + sched.arrival.sample(&mut rng);
+            let gap = sched.arrival.sample(&mut rng);
+            let gap = if arrival_scale == 1.0 {
+                gap
+            } else {
+                (gap as f64 * arrival_scale) as u64
+            };
+            let nxt = last + gap;
             if nxt >= end {
                 break;
             }
@@ -1341,9 +1446,10 @@ fn run_client_worker(
     live_mode_socket: Option<Arc<Connection>>,
     stat_conn: StatConn,
     startup_status: Option<Sender<io::Result<()>>>,
+    arrival_scale: f64,
 ) -> io::Result<Vec<Option<ScheduleResult>>> {
     let mut payload = Vec::with_capacity(KBUFSIZE);
-    let (mut packets, sched_boundaries) = gen_packets_for_schedule(&schedules);
+    let (mut packets, sched_boundaries) = gen_packets_for_schedule(&schedules, arrival_scale);
     let src_addr = SocketAddrV4::new(Ipv4Addr::new(0, 0, 0, 0), (100 + index) as u16);
     let live_mode = live_mode_socket.is_some();
     let socket = match live_mode_socket {
@@ -1556,6 +1662,7 @@ fn run_live_client(config: AppConfig, barrier_group: &mut lockstep::Group) {
                         Some(sock.clone()),
                         StatConn::None,
                         None,
+                        1.0,
                     )
                 })
             })
@@ -1780,6 +1887,7 @@ fn run_sample(
                 _ => StatConn::None,
             };
             let startup_tx = startup_tx.clone();
+            let arrival_scale = config.arrival_scale(i);
 
             backend.spawn_thread(move || {
                 run_client_worker(
@@ -1793,6 +1901,7 @@ fn run_sample(
                     None,
                     stat_conn,
                     Some(startup_tx),
+                    arrival_scale,
                 )
             })
         })
@@ -1868,7 +1977,7 @@ fn run_local(
     let schedules = Arc::new(schedules);
 
     let packet_schedules: Vec<Vec<Packet>> = (0..nthreads)
-        .map(|_| gen_packets_for_schedule(&schedules).0)
+        .map(|_| gen_packets_for_schedule(&schedules, 1.0).0)
         .collect();
 
     let start_unix = SystemTime::now();
@@ -2052,6 +2161,32 @@ impl AppConfig {
             return Err("--hintmap and --ignore-hints cannot be used together".into());
         }
 
+        let conn_weights = match matches.get_one::<String>("conn-weights") {
+            None => None,
+            Some(spec) => {
+                let w: Vec<f64> = spec
+                    .split(',')
+                    .map(|x| x.trim().parse::<f64>())
+                    .collect::<Result<_, _>>()
+                    .map_err(|_| format!("--conn-weights: bad number in '{}'", spec))?;
+                if w.len() != nthreads {
+                    return Err(format!(
+                        "--conn-weights has {} weights, but there are {} connections (--conns)",
+                        w.len(),
+                        nthreads
+                    )
+                    .into());
+                }
+                if w.iter().any(|x| !x.is_finite() || *x <= 0.0) {
+                    return Err("--conn-weights: every weight must be positive".into());
+                }
+                if world_size > 1 {
+                    return Err("--conn-weights needs a single loadgen instance".into());
+                }
+                Some(w)
+            }
+        };
+
         let mode_str = matches.get_one::<String>("mode").unwrap();
         let mode = RunMode::from_str(mode_str)?;
 
@@ -2103,6 +2238,7 @@ impl AppConfig {
             calibrate,
             world_size,
             rank: 0,
+            conn_weights,
         })
     }
 
@@ -2570,6 +2706,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .num_args(1)
                 .value_parser(clap::value_parser!(u64))
                 .help("seconds to sleep between samples"),
+        )
+        .arg(
+            Arg::new("conn-weights")
+                .long("conn-weights")
+                .num_args(1)
+                .value_name("w0,w1,...")
+                .help(
+                    "Client: relative request rate of each connection, one positive weight \
+                     per connection (--conns of them); connection i sends rate x w_i / sum(w). \
+                     Default: equal",
+                ),
         )
         .arg(
             Arg::new("runtime_stat")
