@@ -114,5 +114,19 @@ class RunAllFake(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.data, "e2e", "deadlines")))
 
 
+class CalibrationCheck(unittest.TestCase):
+    def test_iters_disagreeing_with_handler_times_stops(self):
+        import sys
+        sys.path.insert(0, STUDY)
+        from lib import orchestrate as O
+        ok = {"iters_per_us": 460.0, "handler_us": {"1": 1.58, "2": 2.58, "5": 5.44, "10": 10.19,
+                                                    "50": 48.1}}
+        self.assertIsNone(O.inconsistent_calibration(ok, "/d/calibration-x.json"))
+        # loadgen --calibrate on 10 threads sharing one kthread (a VM rehearsal)
+        bad = {"iters_per_us": 73.58, "handler_us": {"1": 0.46, "10": 1.9, "50": 8.26}}
+        msg = O.inconsistent_calibration(bad, "/d/calibration-x.json")
+        self.assertIn("iters_per_us_manual", msg)
+        self.assertIn("50 us: handler 8.26 us", msg)
+
 if __name__ == "__main__":
     unittest.main()

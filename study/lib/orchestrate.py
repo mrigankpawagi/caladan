@@ -225,11 +225,39 @@ def load_json(path):
     return {}
 
 
+# iters_per_us against cal-handler: a long service's handler time this far
+# off the service time means the requests' work is not what the workloads
+# name (every run would be mislabelled): stop before anything runs
+ITERS_TOL = 0.25
+ITERS_CHECK_MIN_US = 10
+
+
+def inconsistent_calibration(cal, path):
+    bad = ["%s us: handler %.2f us (%+.0f%%)" % (s, h, 100 * (h / float(s) - 1))
+           for s, h in sorted((cal.get("handler_us") or {}).items(), key=lambda kv: float(kv[0]))
+           if h and float(s) >= ITERS_CHECK_MIN_US and abs(h / float(s) - 1) > ITERS_TOL]
+    if not bad:
+        return None
+    hs = [(float(s), h) for s, h in (cal.get("handler_us") or {}).items()
+          if h and float(s) >= ITERS_CHECK_MIN_US]
+    fix = cal.get("iters_per_us", 0) * sum(s for s, _ in hs) / sum(h for _, h in hs)
+    d = os.path.join(os.path.dirname(path), os.path.splitext(os.path.basename(path))[0])
+    return ("calibration %s: iters_per_us %s does not give the named service times (%s; more "
+            "than %.0f%% off), so every run would be mislabelled. Replace the file with "
+            "{\"iters_per_us_manual\": %.1f}, delete %s/cal-handler, cal-stock and cal-client "
+            "(they ran with the wrong work), and rerun" % (
+                os.path.relpath(path), cal.get("iters_per_us"), "; ".join(bad), 100 * ITERS_TOL,
+                fix, os.path.relpath(d)))
+
+
 def calibrate(r, hw, pair):
     a = r.a
     path = os.path.join(a.data, hw["calibration"])
     miss = missing_calibration(load_json(path))
     if not miss:
+        bad = inconsistent_calibration(load_json(path), path)
+        if bad:
+            raise Stop(bad)
         say("calibration: %s is complete" % os.path.relpath(path))
         return
     csess = "calibration-%s" % a.hardware
@@ -246,6 +274,9 @@ def calibrate(r, hw, pair):
     if miss:
         raise Stop("calibration incomplete after its runs (%s): see %s and data/%s/" % (
             "; ".join(miss), os.path.relpath(path), csess))
+    bad = inconsistent_calibration(load_json(path), path)
+    if bad:
+        raise Stop(bad)
     say("calibration: %s written" % os.path.relpath(path))
 
 
