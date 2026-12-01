@@ -29,12 +29,40 @@ typedef struct thread thread_t;
  * and runtime service threads, then NORMAL, then LOW; FIFO within a class.
  * Until then runqueues are plain FIFO (stats report sched_active 0, then 1).
  *
+ * Time division and starvation: a class-based policy gives a kthread's time
+ * to the highest class with queued threads, so enough HIGH work can delay
+ * NORMAL and LOW threads without bound. Two options limit this; at most one
+ * may be set, and neither can be used with the fifo policy. Both measure a
+ * thread's wait from when it was last readied (time spent as an unprocessed
+ * packet does not count), and neither affects runtime helper threads,
+ * which still run first.
+ *  - runtime_sched_cap_us <high> <normal> <low> ("+cap"): a thread that
+ *    has waited more than its class's cap (0 = no cap) is overdue and runs
+ *    before every thread that is not, whatever its class; overdue threads
+ *    run longest-waiting first. Runtime service threads use the HIGH cap.
+ *    Give HIGH a cap too: in overload some NORMAL or LOW thread is always
+ *    overdue, so without one HIGH and service threads would never run. A
+ *    cap is a threshold, not a guarantee: overdue threads still wait for
+ *    the running thread and for each other. One way to set it: the class's
+ *    latency target minus its expected service time.
+ *  - runtime_sched_promote_us <X> ("+promote"): each X of waiting moves a
+ *    thread up one class, LOW to NORMAL to HIGH, and the policy orders it
+ *    by the raised class (deadline and service time unchanged), so under
+ *    prio_edf and hinted a raised thread with a deadline or service time
+ *    runs before HIGH threads without them, service threads included. Not
+ *    available under edf, which ignores the class. One way to set it: half
+ *    the cap above, so a LOW thread reaches HIGH after one cap.
+ * Within a class, prio runs threads in ring order (mostly the order they
+ * were readied; work stealing and thread_ready_head() change it), not by
+ * wait.
+ * runtime_sched_stats 1 counts picks of overdue and promoted threads.
+ *
  * Limitations:
  *  - Per kthread and non-preemptive: a running thread is not interrupted,
  *    work stealing ignores class, and threads in other kthreads' queues or
  *    in the overflow list are not considered.
- *  - LOW threads can starve (they still count as queued work for core
- *    allocation).
+ *  - Without +promote or a +cap for their class, LOW (and NORMAL) threads
+ *    can starve (they still count as queued work for core allocation).
  *  - No priority inheritance; a HIGH thread yielding while it waits on a
  *    lower-class thread on the same kthread can livelock.
  *  - deadline_us affects order only under the prio_edf, hinted and edf

@@ -53,6 +53,8 @@ static const char *stat_names[] = {
 	"hinted_overflow",
 	"pick_calls",
 	"pick_cycles",
+	"pick_overdue",
+	"pick_promoted",
 
 	/* network stack counters */
 	"rx_bytes",

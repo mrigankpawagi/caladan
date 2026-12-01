@@ -22,3 +22,5 @@ test_storage_iops
 netperf
 test_runtime_prio
 unit/sched_policy
+unit/sched_cfg
+unit/sched_cfg_nohints
