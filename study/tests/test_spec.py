@@ -85,47 +85,51 @@ class WorkloadTest(unittest.TestCase):
         self.assertEqual(S.hint_display(S.load_workload("duration")["kinds"][0]), "NORMAL:-:5")
 
 
-# DESIGN.md 10's budget table and 5's construction pairs, per workload variant
+# Every configuration runs except those the runtime rejects (fifo+cap,
+# fifo+promote, edf+promote, cap with promote); configurations equal by
+# construction run both, as A/A pairs (DESIGN.md 5, 10)
+POL = ["fifo", "prio", "prio_edf", "hinted", "edf"]
+RX = [p + "+rx" for p in POL]
+OPT = ["prio+cap", "prio_edf+cap", "hinted+cap", "edf+cap",
+       "prio+promote", "prio_edf+promote", "hinted+promote"]
+FULL = POL + RX + OPT
+OVERHEAD = ["stock", "fifo", "prio", "hinted", "hinted+cap", "hinted+promote"]
 MATRIX = {
-    ("class", "base"): ["fifo", "prio", "hinted", "edf", "fifo+rx", "hinted+rx", "prio+cap",
-                        "prio+promote", "hinted+cap", "hinted+promote"],
-    ("class", "overload"): ["fifo", "prio", "hinted", "prio+cap", "prio+promote", "hinted+cap",
-                            "hinted+promote"],
-    ("class", "skew"): ["fifo", "prio", "hinted", "hinted+cap", "hinted+promote"],
-    ("class", "cores2"): ["fifo", "hinted", "hinted+rx"],
-    ("class", "cores6"): ["fifo", "hinted", "hinted+rx"],
-    ("class", "cores8"): ["fifo", "hinted", "hinted+rx"],
-    ("mixed", "base"): ["fifo", "prio", "prio_edf", "hinted", "edf", "fifo+rx", "prio+rx",
-                        "hinted+rx", "edf+rx", "prio+cap", "prio+promote", "hinted+cap",
-                        "hinted+promote", "edf+cap"],
-    ("mixed", "cores2"): ["fifo", "prio", "hinted", "edf", "hinted+rx"],
-    ("mixed", "cores6"): ["fifo", "prio", "hinted", "edf", "hinted+rx"],
-    ("mixed", "cores8"): ["fifo", "prio", "hinted", "edf", "hinted+rx"],
-    ("deadlines", "base"): ["fifo", "prio", "hinted", "edf", "fifo+rx", "hinted+rx"],
-    ("duration", "base"): ["fifo", "prio_edf", "hinted", "fifo+rx", "hinted+rx", "hinted+cap",
-                           "hinted+promote"],
-    ("duration-mislabeled", "base"): ["fifo", "prio_edf", "hinted", "hinted+rx", "hinted+cap",
-                                      "hinted+promote"],
-    ("overhead", "base"): ["stock", "fifo", "fifo#2", "prio", "hinted", "hinted+cap",
-                           "hinted+promote"],
-    ("overhead", "cores4"): ["stock", "fifo", "prio", "hinted", "hinted+cap", "hinted+promote"],
-    ("overhead", "cores6"): ["stock", "fifo", "prio", "hinted", "hinted+cap", "hinted+promote"],
-    ("overhead", "cores8"): ["stock", "fifo", "prio", "hinted", "hinted+cap", "hinted+promote"],
-    ("overhead", "3class"): ["hinted"],
+    ("class", "base"): FULL, ("class", "overload"): FULL, ("class", "skew"): FULL,
+    ("class", "cores2"): POL + RX, ("class", "cores6"): POL + RX, ("class", "cores8"): POL + RX,
+    ("mixed", "base"): FULL,
+    ("mixed", "cores2"): POL + RX, ("mixed", "cores6"): POL + RX, ("mixed", "cores8"): POL + RX,
+    ("deadlines", "base"): POL + RX,
+    ("duration", "base"): FULL, ("duration-mislabeled", "base"): FULL,
+    ("overhead", "base"): OVERHEAD + ["fifo#2"],
+    ("overhead", "cores4"): OVERHEAD, ("overhead", "cores6"): OVERHEAD,
+    ("overhead", "cores8"): OVERHEAD, ("overhead", "3class"): ["hinted"],
 }
+
+
+def rxp(pairs):
+    return set(pairs) | {(a + "+rx", b + "+rx") for a, b in pairs}
+
+
+def optp(pairs):
+    return {(a + "+" + o, b + "+" + o) for o in ("cap", "promote") for a, b in pairs}
+
+
+CLASS_AA = rxp({("prio", "prio_edf"), ("prio", "hinted"), ("fifo", "edf")}) | \
+    optp({("prio", "prio_edf"), ("prio", "hinted")})
+DUR_AA = rxp({("fifo", "prio"), ("fifo", "prio_edf"), ("fifo", "edf")}) | \
+    {("prio+cap", "prio_edf+cap"), ("prio+cap", "edf+cap"), ("prio+promote", "prio_edf+promote")}
 AA = {
-    ("class", "base"): {("prio", "hinted"), ("prio+cap", "hinted+cap"),
-                        ("prio+promote", "hinted+promote"), ("fifo", "edf")},
-    ("class", "overload"): {("prio", "hinted"), ("prio+cap", "hinted+cap"),
-                            ("prio+promote", "hinted+promote")},
-    ("class", "skew"): {("prio", "hinted")},
-    ("mixed", "base"): {("prio_edf", "hinted")},
-    ("deadlines", "base"): {("fifo", "prio"), ("hinted", "edf")},
-    ("duration", "base"): {("fifo", "prio_edf")},
-    ("duration-mislabeled", "base"): {("fifo", "prio_edf")},
+    ("class", "base"): CLASS_AA, ("class", "overload"): CLASS_AA, ("class", "skew"): CLASS_AA,
+    ("mixed", "base"): rxp({("prio_edf", "hinted")}) | optp({("prio_edf", "hinted")}),
+    ("deadlines", "base"): rxp({("fifo", "prio"), ("prio_edf", "hinted"), ("prio_edf", "edf")}),
+    ("duration", "base"): DUR_AA, ("duration-mislabeled", "base"): DUR_AA,
     ("overhead", "base"): {("fifo", "fifo#2")},
     ("overhead", "cores2-2us"): {("fifo", "fifo#2")},
 }
+for _c in ("cores2", "cores6", "cores8"):
+    AA[("class", _c)] = rxp({("prio", "prio_edf"), ("prio", "hinted"), ("fifo", "edf")})
+    AA[("mixed", _c)] = rxp({("prio_edf", "hinted")})
 
 
 class DesignMatrixTest(unittest.TestCase):
@@ -139,15 +143,14 @@ class DesignMatrixTest(unittest.TestCase):
                 got = {tuple(p) for p in S.load_workload(w, v).get("aa_pairs", [])}
                 self.assertEqual(got, AA.get((w, v), set()), (w, v))
 
-    def test_not_run(self):
-        # every configuration left out as identical names one that is run
+    def test_every_allowed_configuration_runs(self):
+        # nothing is left out as identical: every policy, with and without +rx
         for w in ("class", "mixed", "deadlines", "duration", "duration-mislabeled"):
             for v in S.load_workload(w)["variant_names"]:
                 sp = S.load_workload(w, v)
-                for c, same in sp.get("not_run", {}).items():
-                    S.parse_config(c)
-                    self.assertNotIn(c, sp["configs"], (w, v, c))
-                    self.assertIn(same, sp["configs"], (w, v, c))
+                self.assertNotIn("not_run", sp)
+                for c in RX + POL:
+                    self.assertIn(c, sp["configs"], (w, v))
 
     def test_option_constants(self):
         # DESIGN.md 6: +cap HIGH/NORMAL/LOW and +promote X per workload

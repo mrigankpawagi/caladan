@@ -32,19 +32,50 @@
  "configs": [
   "fifo",
   "prio",
+  "prio_edf",
   "hinted",
   "edf",
   "fifo+rx",
+  "prio+rx",
+  "prio_edf+rx",
   "hinted+rx",
+  "edf+rx",
   "prio+cap",
-  "prio+promote",
+  "prio_edf+cap",
   "hinted+cap",
+  "edf+cap",
+  "prio+promote",
+  "prio_edf+promote",
   "hinted+promote"
  ],
  "aa_pairs": [
   [
    "prio",
+   "prio_edf"
+  ],
+  [
+   "prio",
    "hinted"
+  ],
+  [
+   "fifo",
+   "edf"
+  ],
+  [
+   "prio+rx",
+   "prio_edf+rx"
+  ],
+  [
+   "prio+rx",
+   "hinted+rx"
+  ],
+  [
+   "fifo+rx",
+   "edf+rx"
+  ],
+  [
+   "prio+cap",
+   "prio_edf+cap"
   ],
   [
    "prio+cap",
@@ -52,11 +83,11 @@
   ],
   [
    "prio+promote",
-   "hinted+promote"
+   "prio_edf+promote"
   ],
   [
-   "fifo",
-   "edf"
+   "prio+promote",
+   "hinted+promote"
   ]
  ],
  "phases": [
@@ -68,43 +99,124 @@
    "server_kthreads": 2,
    "configs": [
     "fifo",
+    "prio",
+    "prio_edf",
     "hinted",
-    "hinted+rx"
+    "edf",
+    "fifo+rx",
+    "prio+rx",
+    "prio_edf+rx",
+    "hinted+rx",
+    "edf+rx"
    ],
-   "aa_pairs": [],
-   "not_run": {
-    "prio": "hinted",
-    "prio_edf": "hinted",
-    "edf": "fifo"
-   }
+   "aa_pairs": [
+    [
+     "prio",
+     "prio_edf"
+    ],
+    [
+     "prio",
+     "hinted"
+    ],
+    [
+     "fifo",
+     "edf"
+    ],
+    [
+     "prio+rx",
+     "prio_edf+rx"
+    ],
+    [
+     "prio+rx",
+     "hinted+rx"
+    ],
+    [
+     "fifo+rx",
+     "edf+rx"
+    ]
+   ]
   },
   "cores6": {
    "server_kthreads": 6,
    "configs": [
     "fifo",
+    "prio",
+    "prio_edf",
     "hinted",
-    "hinted+rx"
+    "edf",
+    "fifo+rx",
+    "prio+rx",
+    "prio_edf+rx",
+    "hinted+rx",
+    "edf+rx"
    ],
-   "aa_pairs": [],
-   "not_run": {
-    "prio": "hinted",
-    "prio_edf": "hinted",
-    "edf": "fifo"
-   }
+   "aa_pairs": [
+    [
+     "prio",
+     "prio_edf"
+    ],
+    [
+     "prio",
+     "hinted"
+    ],
+    [
+     "fifo",
+     "edf"
+    ],
+    [
+     "prio+rx",
+     "prio_edf+rx"
+    ],
+    [
+     "prio+rx",
+     "hinted+rx"
+    ],
+    [
+     "fifo+rx",
+     "edf+rx"
+    ]
+   ]
   },
   "cores8": {
    "server_kthreads": 8,
    "configs": [
     "fifo",
+    "prio",
+    "prio_edf",
     "hinted",
-    "hinted+rx"
+    "edf",
+    "fifo+rx",
+    "prio+rx",
+    "prio_edf+rx",
+    "hinted+rx",
+    "edf+rx"
    ],
-   "aa_pairs": [],
-   "not_run": {
-    "prio": "hinted",
-    "prio_edf": "hinted",
-    "edf": "fifo"
-   }
+   "aa_pairs": [
+    [
+     "prio",
+     "prio_edf"
+    ],
+    [
+     "prio",
+     "hinted"
+    ],
+    [
+     "fifo",
+     "edf"
+    ],
+    [
+     "prio+rx",
+     "prio_edf+rx"
+    ],
+    [
+     "prio+rx",
+     "hinted+rx"
+    ],
+    [
+     "fifo+rx",
+     "edf+rx"
+    ]
+   ]
   },
   "overload": {
    "phases": [
@@ -113,11 +225,39 @@
    "aa_pairs": [
     [
      "prio",
+     "prio_edf"
+    ],
+    [
+     "prio",
      "hinted"
+    ],
+    [
+     "fifo",
+     "edf"
+    ],
+    [
+     "prio+rx",
+     "prio_edf+rx"
+    ],
+    [
+     "prio+rx",
+     "hinted+rx"
+    ],
+    [
+     "fifo+rx",
+     "edf+rx"
+    ],
+    [
+     "prio+cap",
+     "prio_edf+cap"
     ],
     [
      "prio+cap",
      "hinted+cap"
+    ],
+    [
+     "prio+promote",
+     "prio_edf+promote"
     ],
     [
      "prio+promote",
@@ -127,16 +267,22 @@
    "configs": [
     "fifo",
     "prio",
+    "prio_edf",
     "hinted",
+    "edf",
+    "fifo+rx",
+    "prio+rx",
+    "prio_edf+rx",
+    "hinted+rx",
+    "edf+rx",
     "prio+cap",
-    "prio+promote",
+    "prio_edf+cap",
     "hinted+cap",
+    "edf+cap",
+    "prio+promote",
+    "prio_edf+promote",
     "hinted+promote"
-   ],
-   "not_run": {
-    "prio_edf": "hinted",
-    "edf": "fifo"
-   }
+   ]
   },
   "skew": {
    "skew": [
@@ -148,27 +294,67 @@
    "aa_pairs": [
     [
      "prio",
+     "prio_edf"
+    ],
+    [
+     "prio",
      "hinted"
+    ],
+    [
+     "fifo",
+     "edf"
+    ],
+    [
+     "prio+rx",
+     "prio_edf+rx"
+    ],
+    [
+     "prio+rx",
+     "hinted+rx"
+    ],
+    [
+     "fifo+rx",
+     "edf+rx"
+    ],
+    [
+     "prio+cap",
+     "prio_edf+cap"
+    ],
+    [
+     "prio+cap",
+     "hinted+cap"
+    ],
+    [
+     "prio+promote",
+     "prio_edf+promote"
+    ],
+    [
+     "prio+promote",
+     "hinted+promote"
     ]
    ],
    "configs": [
     "fifo",
     "prio",
+    "prio_edf",
     "hinted",
+    "edf",
+    "fifo+rx",
+    "prio+rx",
+    "prio_edf+rx",
+    "hinted+rx",
+    "edf+rx",
+    "prio+cap",
+    "prio_edf+cap",
     "hinted+cap",
+    "edf+cap",
+    "prio+promote",
+    "prio_edf+promote",
     "hinted+promote"
    ],
-   "not_run": {
-    "prio_edf": "hinted",
-    "edf": "fifo"
-   },
    "_skew": "server RX kthread 0's connections carry 40% of requests, each other kthread's 20%: loadgen --conn-weights (PR #10) from the probe's connection map"
   }
  },
- "not_run": {
-  "prio_edf": "hinted",
-  "prio+rx": "hinted+rx",
-  "edf+rx": "fifo+rx"
- },
- "_options": "+cap 95/500/500 (HIGH short 100-5, NORMAL long 550-50, LOW batch 550-50); +promote X = 250 (LOW's cap / 2 steps): lib/spec.py derives both (DESIGN.md 6)"
+ "_options": "+cap 95/500/500 (HIGH short 100-5, NORMAL long 550-50, LOW batch 550-50); +promote X = 250 (LOW's cap / 2 steps): lib/spec.py derives both (DESIGN.md 6)",
+ "_configs": "every configuration runs (fifo, prio, prio_edf, hinted, edf, each also with +rx; +cap, +promote with prio, prio_edf, hinted; edf+cap); configurations equal by construction are run both and compared as A/A pairs"
 }

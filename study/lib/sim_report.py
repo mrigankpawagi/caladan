@@ -373,6 +373,14 @@ def design_checks(D, workloads):
             add("P12", "class hinted/fifo gain, skewed vs balanced (per core)", "smaller when skewed",
                 "%.2f vs %.2f" % (statistics.median(a), statistics.median(b)),
                 statistics.median(a) < statistics.median(b))
+    for sp, mode, shares in D.variants:
+        if sp["variant"] == "skew-balanced":
+            continue
+        for x, y in sp.get("aa_pairs", []):
+            if modelled(x) and modelled(y):
+                tie_row("P15", sp["id"], sp["variant"], y, x, "tie",
+                        what="A/A %s%s: %s = %s" % (sp["id"], "" if sp["variant"] == "base"
+                                                     else " " + sp["variant"], x, y))
     return rows
 
 

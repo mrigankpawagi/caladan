@@ -14,9 +14,10 @@ function here, so it lives in one place:
 A workload file (workloads/<name>.json) lists its kinds (service time,
 weight, hint in loadgen's --hintmap syntax class:deadline_us:service_us with
 0 = not given), the configurations run on it, the phases (search, sweep,
-overload, knee), the A/A pairs (DESIGN.md 5, "aa_pairs"), the configurations
-left out as identical to one that is run ("not_run": {left out: run}) and its
-variants (entries merged over the base).
+overload, knee), the A/A pairs (DESIGN.md 5, "aa_pairs": configurations equal
+by construction, both run and compared) and its variants (entries merged over
+the base). Every configuration the runtime accepts is run; parse_config
+rejects the combinations it refuses.
 """
 
 import copy
@@ -216,11 +217,10 @@ def load_workload(path, variant=None):
     spec["variant_names"] = ["base"] * (not base.get("no_base", False)) + list(variants)
     for c in spec["configs"]:
         parse_config(c)
-    for c, same in spec.get("not_run", {}).items():
-        parse_config(c)
-        if c in spec["configs"]:
-            raise SystemExit("workload %s/%s runs %s, which it lists as not run (= %s)" % (
-                spec["id"], spec["variant"], c, same))
+    for a, b in spec.get("aa_pairs", []):
+        if a not in spec["configs"] or b not in spec["configs"]:
+            raise SystemExit("workload %s/%s: A/A pair %s = %s is not run" % (
+                spec["id"], spec["variant"], a, b))
     return spec
 
 

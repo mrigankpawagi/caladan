@@ -44,18 +44,33 @@
   "edf",
   "fifo+rx",
   "prio+rx",
+  "prio_edf+rx",
   "hinted+rx",
   "edf+rx",
   "prio+cap",
-  "prio+promote",
+  "prio_edf+cap",
   "hinted+cap",
-  "hinted+promote",
-  "edf+cap"
+  "edf+cap",
+  "prio+promote",
+  "prio_edf+promote",
+  "hinted+promote"
  ],
  "aa_pairs": [
   [
    "prio_edf",
    "hinted"
+  ],
+  [
+   "prio_edf+rx",
+   "hinted+rx"
+  ],
+  [
+   "prio_edf+cap",
+   "hinted+cap"
+  ],
+  [
+   "prio_edf+promote",
+   "hinted+promote"
   ]
  ],
  "phases": [
@@ -68,48 +83,77 @@
    "configs": [
     "fifo",
     "prio",
+    "prio_edf",
     "hinted",
     "edf",
-    "hinted+rx"
+    "fifo+rx",
+    "prio+rx",
+    "prio_edf+rx",
+    "hinted+rx",
+    "edf+rx"
    ],
-   "aa_pairs": [],
-   "not_run": {
-    "prio_edf": "hinted"
-   }
+   "aa_pairs": [
+    [
+     "prio_edf",
+     "hinted"
+    ],
+    [
+     "prio_edf+rx",
+     "hinted+rx"
+    ]
+   ]
   },
   "cores6": {
    "server_kthreads": 6,
    "configs": [
     "fifo",
     "prio",
+    "prio_edf",
     "hinted",
     "edf",
-    "hinted+rx"
+    "fifo+rx",
+    "prio+rx",
+    "prio_edf+rx",
+    "hinted+rx",
+    "edf+rx"
    ],
-   "aa_pairs": [],
-   "not_run": {
-    "prio_edf": "hinted"
-   }
+   "aa_pairs": [
+    [
+     "prio_edf",
+     "hinted"
+    ],
+    [
+     "prio_edf+rx",
+     "hinted+rx"
+    ]
+   ]
   },
   "cores8": {
    "server_kthreads": 8,
    "configs": [
     "fifo",
     "prio",
+    "prio_edf",
     "hinted",
     "edf",
-    "hinted+rx"
+    "fifo+rx",
+    "prio+rx",
+    "prio_edf+rx",
+    "hinted+rx",
+    "edf+rx"
    ],
-   "aa_pairs": [],
-   "not_run": {
-    "prio_edf": "hinted"
-   }
+   "aa_pairs": [
+    [
+     "prio_edf",
+     "hinted"
+    ],
+    [
+     "prio_edf+rx",
+     "hinted+rx"
+    ]
+   ]
   }
  },
- "not_run": {
-  "prio_edf+rx": "hinted+rx",
-  "prio_edf+cap": "hinted+cap",
-  "prio_edf+promote": "hinted+promote"
- },
- "_options": "+cap 495/250/500 (HIGH: the larger of tight 100-5 and loose 500-5; NORMAL bulk 300-50; LOW batch 550-50); +promote X = 250 (DESIGN.md 6)"
+ "_options": "+cap 495/250/500 (HIGH: the larger of tight 100-5 and loose 500-5; NORMAL bulk 300-50; LOW batch 550-50); +promote X = 250 (DESIGN.md 6)",
+ "_configs": "every configuration runs (fifo, prio, prio_edf, hinted, edf, each also with +rx; +cap, +promote with prio, prio_edf, hinted; edf+cap); configurations equal by construction are run both and compared as A/A pairs"
 }

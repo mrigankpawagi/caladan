@@ -806,34 +806,83 @@ PRIORITY = {
         ("overhead", "cores6"), ("duration-mislabeled", "base"), ("overhead", "3class")],
 }
 PRIORITY_TITLES = {
-    1: "calibration (separately), class, mixed (9.1 pair-hours)",
-    2: "class overload (0.8)",
-    3: "overhead on 2 cores (3.6; pickbench by hand, 0.3)",
-    4: "cores 2 and 8, class and mixed (4.4)",
-    5: "class skewed (1.4)",
-    6: "deadlines, duration (3.6)",
-    7: "cores 6; overhead on 4, 8, then 6 cores; duration-mislabeled; overhead 3-class (10.6)",
+    1: "calibration (separately), class, mixed",
+    2: "class overload",
+    3: "overhead on 2 cores (pickbench by hand)",
+    4: "cores 2 and 8, class and mixed",
+    5: "class skewed",
+    6: "deadlines, duration",
+    7: "cores 6; overhead on 4, 8, then 6 cores; duration-mislabeled; overhead 3-class",
 }
+
+# DESIGN.md 10's unit costs, in pair-hours
+COST_CONFIG_3REPEATS = 0.275      # one configuration's 3 searches and 3 sweeps
+COST_LEVEL_S = 34.0               # one fresh-server level (overload, knee)
+COST_FIXED = [("setup, builds, calibration (window 1)", 2.5),
+              ("setup of later pairs (2 per window, 0.5-1 h each)", 4.0),
+              ("pickbench", 0.3)]
+CONTINGENCY = 0.15
+
+
+def variant_cost(workload, variant):
+    """(configurations, pair-hours) of one workload variant, from its file."""
+    sp = S.load_workload(workload, variant)
+    n = len(sp["configs"])
+    h = 0.0
+    if "search" in sp["phases"] or "sweep" in sp["phases"]:
+        h += n * COST_CONFIG_3REPEATS
+    if "overload" in sp["phases"]:
+        h += n * len(S.OVERLOAD_GRID) * S.BASE_REPEATS * COST_LEVEL_S / 3600
+    if "knee" in sp["phases"]:
+        reps = sp.get("knee", {}).get("stage2_repeats", 5)
+        stage1 = 0 if sp.get("knee_f_from") else S.KNEE_STAGE1_LEVELS
+        h += n * (stage1 + 9 * reps) * COST_LEVEL_S / 3600
+    return n, h
+
+
+def budget():
+    """[(item, [(workload/variant, configurations, pair-hours)])], fixed, total."""
+    items = []
+    for it in sorted(PRIORITY):
+        items.append((it, [("%s/%s" % wv,) + variant_cost(*wv) for wv in PRIORITY[it]]))
+    runs = sum(h for _, rows in items for _, _, h in rows)
+    fixed = sum(h for _, h in COST_FIXED)
+    total = (runs + fixed) * (1 + CONTINGENCY)
+    return items, runs, fixed, total
+
+
 WINDOWS = [
     ("window 1", "Dec 1 22:00 - Dec 2 04:00 UTC", {
-        "A": "calibration; item 1's class (./run.py class); item 2 at the end if time is "
-             "left (./run.py class --variant overload)"}),
+        "A": "calibration and smoke (README.md); then --priority 1,2,3,4,5,6,7 until the "
+             "window ends"}),
     ("window 2", "Dec 2 06:00 - 16:00 UTC", {
-        "A": "cal-handler if the pair is new; --priority 1,2,3 (class and overload are "
-             "skipped if finished)",
-        "B": "cal-handler on the pair; --priority 4,5,6"}),
+        "A": "cal-handler and smoke if the pair is new; --priority 1,2,3,4,5,6,7",
+        "B": "cal-handler and smoke; the same command: each takes the next variant in "
+             "priority order that is unfinished and not held by the other pair"}),
     ("window 3", "Dec 3 08:00 - Dec 4 14:00 UTC", {
-        "A": "cal-handler if new; --priority 1,2,3,4,5,6,7 (what is left, in order)",
-        "B": "cal-handler if new; the same command: a variant the other pair is running is "
-             "skipped, so the two pairs share the rest"}),
+        "A": "cal-handler and smoke if new; --priority 1,2,3,4,5,6,7",
+        "B": "the same; then extra repeats and reruns"}),
 ]
 
 
 def plan_text():
-    out = ["Priority order (DESIGN.md 10; ./run.py --priority N --pair P --session main):"]
-    for it in sorted(PRIORITY):
-        out.append("  %d  %s" % (it, PRIORITY_TITLES[it]))
-        out.append("       " + ", ".join("%s/%s" % wv for wv in PRIORITY[it]))
+    items, runs, fixed, total = budget()
+    out = ["Priority order (DESIGN.md 10; ./run.py --priority N --pair P --session main), with "
+           "the budget computed from the workload files (pair-hours: %.3f per configuration's "
+           "3 searches and sweeps, %.0f s per fresh-server level):" % (COST_CONFIG_3REPEATS,
+                                                                       COST_LEVEL_S)]
+    ncfg = 0
+    for it, rows in items:
+        out.append("  %d  %s: %.1f pair-hours" % (it, PRIORITY_TITLES[it], sum(r[2] for r in rows)))
+        for name, n, h in rows:
+            out.append("       %-28s %2d configurations  %5.2f" % (name, n, h))
+            ncfg += n
+    out.append("  runs: %d configurations (workload variants x configurations), %.1f pair-hours"
+               % (ncfg, runs))
+    for name, h in COST_FIXED:
+        out.append("  + %s: %.1f" % (name, h))
+    out.append("  total with %.0f%% contingency: %.1f pair-hours (windows: 6 + 2 x 10 + 2 x 30 = "
+               "86 pair-hours)" % (100 * CONTINGENCY, total))
     out.append("Windows:")
     for name, when, pairs in WINDOWS:
         out.append("  %s, %s" % (name, when))

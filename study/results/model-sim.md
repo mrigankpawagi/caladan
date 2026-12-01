@@ -41,24 +41,54 @@ SLO-loads: median [min-max] over seeds and paths. Match: an SLO-load within the 
 | P9 | every kind served at rho 0.8-0.9 (simulated variants) | all served | all served | yes |
 | P10 | class overload fifo at 1.1: served HIGH / NORMAL / LOW (fifo's HIGH / LOW) | HIGH, LOW within 0.10 of each other and of fifo's | 0.90 / 0.90 / 0.90 (0.90 / 0.90) | yes |
 | P10 | class overload prio at 1.1: served HIGH / NORMAL / LOW (fifo's HIGH / LOW) | HIGH, LOW within 0.10 of each other and of fifo's | 0.90 / 0.90 / 0.90 (0.90 / 0.90) | yes |
+| P10 | class overload prio_edf at 1.1: served HIGH / NORMAL / LOW (fifo's HIGH / LOW) | HIGH, LOW within 0.10 of each other and of fifo's | 0.90 / 0.90 / 0.90 (0.90 / 0.90) | yes |
 | P10 | class overload hinted at 1.1: served HIGH / NORMAL / LOW (fifo's HIGH / LOW) | HIGH, LOW within 0.10 of each other and of fifo's | 0.90 / 0.90 / 0.90 (0.90 / 0.90) | yes |
+| P10 | class overload edf at 1.1: served HIGH / NORMAL / LOW (fifo's HIGH / LOW) | HIGH, LOW within 0.10 of each other and of fifo's | 0.90 / 0.90 / 0.90 (0.90 / 0.90) | yes |
+| P10 | class overload fifo+rx at 1.1: served HIGH / NORMAL / LOW (fifo's HIGH / LOW) | HIGH, LOW within 0.10 of each other and of fifo's | 0.90 / 0.90 / 0.90 (0.90 / 0.90) | yes |
+| P10 | class overload prio+rx at 1.1: served HIGH / NORMAL / LOW (fifo's HIGH / LOW) | HIGH, LOW within 0.10 of each other and of fifo's | 0.90 / 0.90 / 0.90 (0.90 / 0.90) | yes |
+| P10 | class overload prio_edf+rx at 1.1: served HIGH / NORMAL / LOW (fifo's HIGH / LOW) | HIGH, LOW within 0.10 of each other and of fifo's | 0.90 / 0.90 / 0.90 (0.90 / 0.90) | yes |
+| P10 | class overload hinted+rx at 1.1: served HIGH / NORMAL / LOW (fifo's HIGH / LOW) | HIGH, LOW within 0.10 of each other and of fifo's | 0.90 / 0.90 / 0.90 (0.90 / 0.90) | yes |
+| P10 | class overload edf+rx at 1.1: served HIGH / NORMAL / LOW (fifo's HIGH / LOW) | HIGH, LOW within 0.10 of each other and of fifo's | 0.90 / 0.90 / 0.90 (0.90 / 0.90) | yes |
 | P10 | class overload prio+cap at 1.1: served HIGH / NORMAL / LOW (fifo's HIGH / LOW) | HIGH, LOW within 0.10 of each other and of fifo's | 0.90 / 0.90 / 0.90 (0.90 / 0.90) | yes |
-| P10 | class overload prio+promote at 1.1: served HIGH / NORMAL / LOW (fifo's HIGH / LOW) | HIGH, LOW within 0.10 of each other and of fifo's | 0.90 / 0.90 / 0.90 (0.90 / 0.90) | yes |
+| P10 | class overload prio_edf+cap at 1.1: served HIGH / NORMAL / LOW (fifo's HIGH / LOW) | HIGH, LOW within 0.10 of each other and of fifo's | 0.90 / 0.90 / 0.90 (0.90 / 0.90) | yes |
 | P10 | class overload hinted+cap at 1.1: served HIGH / NORMAL / LOW (fifo's HIGH / LOW) | HIGH, LOW within 0.10 of each other and of fifo's | 0.90 / 0.90 / 0.90 (0.90 / 0.90) | yes |
+| P10 | class overload edf+cap at 1.1: served HIGH / NORMAL / LOW (fifo's HIGH / LOW) | HIGH, LOW within 0.10 of each other and of fifo's | 0.90 / 0.90 / 0.90 (0.90 / 0.90) | yes |
+| P10 | class overload prio+promote at 1.1: served HIGH / NORMAL / LOW (fifo's HIGH / LOW) | HIGH, LOW within 0.10 of each other and of fifo's | 0.90 / 0.90 / 0.90 (0.90 / 0.90) | yes |
+| P10 | class overload prio_edf+promote at 1.1: served HIGH / NORMAL / LOW (fifo's HIGH / LOW) | HIGH, LOW within 0.10 of each other and of fifo's | 0.90 / 0.90 / 0.90 (0.90 / 0.90) | yes |
 | P10 | class overload hinted+promote at 1.1: served HIGH / NORMAL / LOW (fifo's HIGH / LOW) | HIGH, LOW within 0.10 of each other and of fifo's | 0.90 / 0.90 / 0.90 (0.90 / 0.90) | yes |
 | P10 | class overload fifo at 1.2: served HIGH / NORMAL / LOW (fifo's HIGH / LOW) | HIGH, LOW within 0.10 of each other and of fifo's | 0.81 / 0.82 / 0.81 (0.81 / 0.81) | yes |
 | P10 | class overload prio at 1.2: served HIGH / NORMAL / LOW (fifo's HIGH / LOW) | HIGH, LOW within 0.10 of each other and of fifo's | 0.81 / 0.82 / 0.81 (0.81 / 0.81) | yes |
+| P10 | class overload prio_edf at 1.2: served HIGH / NORMAL / LOW (fifo's HIGH / LOW) | HIGH, LOW within 0.10 of each other and of fifo's | 0.81 / 0.82 / 0.81 (0.81 / 0.81) | yes |
 | P10 | class overload hinted at 1.2: served HIGH / NORMAL / LOW (fifo's HIGH / LOW) | HIGH, LOW within 0.10 of each other and of fifo's | 0.81 / 0.82 / 0.81 (0.81 / 0.81) | yes |
+| P10 | class overload edf at 1.2: served HIGH / NORMAL / LOW (fifo's HIGH / LOW) | HIGH, LOW within 0.10 of each other and of fifo's | 0.81 / 0.82 / 0.81 (0.81 / 0.81) | yes |
+| P10 | class overload fifo+rx at 1.2: served HIGH / NORMAL / LOW (fifo's HIGH / LOW) | HIGH, LOW within 0.10 of each other and of fifo's | 0.81 / 0.82 / 0.81 (0.81 / 0.81) | yes |
+| P10 | class overload prio+rx at 1.2: served HIGH / NORMAL / LOW (fifo's HIGH / LOW) | HIGH, LOW within 0.10 of each other and of fifo's | 0.81 / 0.82 / 0.81 (0.81 / 0.81) | yes |
+| P10 | class overload prio_edf+rx at 1.2: served HIGH / NORMAL / LOW (fifo's HIGH / LOW) | HIGH, LOW within 0.10 of each other and of fifo's | 0.81 / 0.82 / 0.81 (0.81 / 0.81) | yes |
+| P10 | class overload hinted+rx at 1.2: served HIGH / NORMAL / LOW (fifo's HIGH / LOW) | HIGH, LOW within 0.10 of each other and of fifo's | 0.81 / 0.82 / 0.81 (0.81 / 0.81) | yes |
+| P10 | class overload edf+rx at 1.2: served HIGH / NORMAL / LOW (fifo's HIGH / LOW) | HIGH, LOW within 0.10 of each other and of fifo's | 0.81 / 0.82 / 0.81 (0.81 / 0.81) | yes |
 | P10 | class overload prio+cap at 1.2: served HIGH / NORMAL / LOW (fifo's HIGH / LOW) | HIGH, LOW within 0.10 of each other and of fifo's | 0.81 / 0.82 / 0.81 (0.81 / 0.81) | yes |
-| P10 | class overload prio+promote at 1.2: served HIGH / NORMAL / LOW (fifo's HIGH / LOW) | HIGH, LOW within 0.10 of each other and of fifo's | 0.81 / 0.82 / 0.81 (0.81 / 0.81) | yes |
+| P10 | class overload prio_edf+cap at 1.2: served HIGH / NORMAL / LOW (fifo's HIGH / LOW) | HIGH, LOW within 0.10 of each other and of fifo's | 0.81 / 0.82 / 0.81 (0.81 / 0.81) | yes |
 | P10 | class overload hinted+cap at 1.2: served HIGH / NORMAL / LOW (fifo's HIGH / LOW) | HIGH, LOW within 0.10 of each other and of fifo's | 0.81 / 0.82 / 0.81 (0.81 / 0.81) | yes |
+| P10 | class overload edf+cap at 1.2: served HIGH / NORMAL / LOW (fifo's HIGH / LOW) | HIGH, LOW within 0.10 of each other and of fifo's | 0.81 / 0.82 / 0.81 (0.81 / 0.81) | yes |
+| P10 | class overload prio+promote at 1.2: served HIGH / NORMAL / LOW (fifo's HIGH / LOW) | HIGH, LOW within 0.10 of each other and of fifo's | 0.81 / 0.82 / 0.81 (0.81 / 0.81) | yes |
+| P10 | class overload prio_edf+promote at 1.2: served HIGH / NORMAL / LOW (fifo's HIGH / LOW) | HIGH, LOW within 0.10 of each other and of fifo's | 0.81 / 0.82 / 0.81 (0.81 / 0.81) | yes |
 | P10 | class overload hinted+promote at 1.2: served HIGH / NORMAL / LOW (fifo's HIGH / LOW) | HIGH, LOW within 0.10 of each other and of fifo's | 0.81 / 0.82 / 0.81 (0.81 / 0.81) | yes |
 | P10 | class overload fifo at 1.3: served HIGH / NORMAL / LOW (fifo's HIGH / LOW) | HIGH, LOW within 0.10 of each other and of fifo's | 0.74 / 0.74 / 0.74 (0.74 / 0.74) | yes |
 | P10 | class overload prio at 1.3: served HIGH / NORMAL / LOW (fifo's HIGH / LOW) | HIGH, LOW within 0.10 of each other and of fifo's | 0.74 / 0.74 / 0.74 (0.74 / 0.74) | yes |
+| P10 | class overload prio_edf at 1.3: served HIGH / NORMAL / LOW (fifo's HIGH / LOW) | HIGH, LOW within 0.10 of each other and of fifo's | 0.74 / 0.74 / 0.74 (0.74 / 0.74) | yes |
 | P10 | class overload hinted at 1.3: served HIGH / NORMAL / LOW (fifo's HIGH / LOW) | HIGH, LOW within 0.10 of each other and of fifo's | 0.74 / 0.74 / 0.74 (0.74 / 0.74) | yes |
+| P10 | class overload edf at 1.3: served HIGH / NORMAL / LOW (fifo's HIGH / LOW) | HIGH, LOW within 0.10 of each other and of fifo's | 0.74 / 0.74 / 0.74 (0.74 / 0.74) | yes |
+| P10 | class overload fifo+rx at 1.3: served HIGH / NORMAL / LOW (fifo's HIGH / LOW) | HIGH, LOW within 0.10 of each other and of fifo's | 0.74 / 0.74 / 0.74 (0.74 / 0.74) | yes |
+| P10 | class overload prio+rx at 1.3: served HIGH / NORMAL / LOW (fifo's HIGH / LOW) | HIGH, LOW within 0.10 of each other and of fifo's | 0.74 / 0.74 / 0.74 (0.74 / 0.74) | yes |
+| P10 | class overload prio_edf+rx at 1.3: served HIGH / NORMAL / LOW (fifo's HIGH / LOW) | HIGH, LOW within 0.10 of each other and of fifo's | 0.74 / 0.74 / 0.74 (0.74 / 0.74) | yes |
+| P10 | class overload hinted+rx at 1.3: served HIGH / NORMAL / LOW (fifo's HIGH / LOW) | HIGH, LOW within 0.10 of each other and of fifo's | 0.74 / 0.74 / 0.74 (0.74 / 0.74) | yes |
+| P10 | class overload edf+rx at 1.3: served HIGH / NORMAL / LOW (fifo's HIGH / LOW) | HIGH, LOW within 0.10 of each other and of fifo's | 0.74 / 0.74 / 0.74 (0.74 / 0.74) | yes |
 | P10 | class overload prio+cap at 1.3: served HIGH / NORMAL / LOW (fifo's HIGH / LOW) | HIGH, LOW within 0.10 of each other and of fifo's | 0.74 / 0.74 / 0.74 (0.74 / 0.74) | yes |
-| P10 | class overload prio+promote at 1.3: served HIGH / NORMAL / LOW (fifo's HIGH / LOW) | HIGH, LOW within 0.10 of each other and of fifo's | 0.74 / 0.74 / 0.74 (0.74 / 0.74) | yes |
+| P10 | class overload prio_edf+cap at 1.3: served HIGH / NORMAL / LOW (fifo's HIGH / LOW) | HIGH, LOW within 0.10 of each other and of fifo's | 0.74 / 0.74 / 0.74 (0.74 / 0.74) | yes |
 | P10 | class overload hinted+cap at 1.3: served HIGH / NORMAL / LOW (fifo's HIGH / LOW) | HIGH, LOW within 0.10 of each other and of fifo's | 0.74 / 0.74 / 0.74 (0.74 / 0.74) | yes |
+| P10 | class overload edf+cap at 1.3: served HIGH / NORMAL / LOW (fifo's HIGH / LOW) | HIGH, LOW within 0.10 of each other and of fifo's | 0.74 / 0.74 / 0.74 (0.74 / 0.74) | yes |
+| P10 | class overload prio+promote at 1.3: served HIGH / NORMAL / LOW (fifo's HIGH / LOW) | HIGH, LOW within 0.10 of each other and of fifo's | 0.74 / 0.74 / 0.74 (0.74 / 0.74) | yes |
+| P10 | class overload prio_edf+promote at 1.3: served HIGH / NORMAL / LOW (fifo's HIGH / LOW) | HIGH, LOW within 0.10 of each other and of fifo's | 0.74 / 0.74 / 0.74 (0.74 / 0.74) | yes |
 | P10 | class overload hinted+promote at 1.3: served HIGH / NORMAL / LOW (fifo's HIGH / LOW) | HIGH, LOW within 0.10 of each other and of fifo's | 0.74 / 0.74 / 0.74 (0.74 / 0.74) | yes |
 | P4 | mixed fifo SLO-load | 0.66-0.74 | 0.73 [0.72-0.75] | yes |
 | P4 | mixed fifo binding kind | tight | tight | yes |
@@ -121,10 +151,61 @@ SLO-loads: median [min-max] over seeds and paths. Match: an SLO-load within the 
 | P11 | mixed hinted/fifo SLO-load gain by cores | shrinks 2 -> 8 | 2: 1.43, 4: 1.17, 6: 1.11, 8: 1.07 | yes |
 | P12 | class skewed vs balanced (per core, stealing): fifo | lower | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.01) | **NO** |
 | P12 | class skewed vs balanced (per core, stealing): prio | lower | tie (1.01, 1.00, 1.01, 1.01, 1.01, 1.01) | **NO** |
+| P12 | class skewed vs balanced (per core, stealing): prio_edf | lower | tie (1.01, 1.00, 1.01, 1.01, 1.01, 1.01) | **NO** |
 | P12 | class skewed vs balanced (per core, stealing): hinted | lower | tie (1.01, 1.00, 1.01, 1.01, 1.01, 1.01) | **NO** |
+| P12 | class skewed vs balanced (per core, stealing): edf | lower | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.01) | **NO** |
+| P12 | class skewed vs balanced (per core, stealing): prio+cap | lower | tie (1.01, 1.01, 1.01, 1.01, 1.01, 1.00) | **NO** |
+| P12 | class skewed vs balanced (per core, stealing): prio_edf+cap | lower | tie (1.01, 1.01, 1.01, 1.01, 1.01, 1.00) | **NO** |
 | P12 | class skewed vs balanced (per core, stealing): hinted+cap | lower | tie (1.01, 1.01, 1.01, 1.01, 1.01, 1.00) | **NO** |
+| P12 | class skewed vs balanced (per core, stealing): edf+cap | lower | tie (1.00, 1.00, 0.99, 1.00, 1.01, 1.01) | **NO** |
+| P12 | class skewed vs balanced (per core, stealing): prio+promote | lower | tie (1.00, 1.00, 0.99, 1.00, 0.99, 0.99) | **NO** |
+| P12 | class skewed vs balanced (per core, stealing): prio_edf+promote | lower | tie (1.00, 1.00, 0.99, 1.00, 0.99, 0.99) | **NO** |
 | P12 | class skewed vs balanced (per core, stealing): hinted+promote | lower | tie (1.00, 1.00, 0.99, 1.00, 0.99, 0.99) | **NO** |
 | P12 | class hinted/fifo gain, skewed vs balanced (per core) | smaller when skewed | 1.25 vs 1.25 | **NO** |
+| P15 | A/A class: prio = prio_edf | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A class: prio = hinted | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A class: fifo = edf | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A class: prio+cap = prio_edf+cap | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A class: prio+cap = hinted+cap | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A class: prio+promote = prio_edf+promote | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A class: prio+promote = hinted+promote | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A class cores2: prio = prio_edf | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A class cores2: prio = hinted | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A class cores2: fifo = edf | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A class cores6: prio = prio_edf | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A class cores6: prio = hinted | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A class cores6: fifo = edf | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A class cores8: prio = prio_edf | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A class cores8: prio = hinted | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A class cores8: fifo = edf | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A class skew: prio = prio_edf | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A class skew: prio = hinted | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A class skew: fifo = edf | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A class skew: prio+cap = prio_edf+cap | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A class skew: prio+cap = hinted+cap | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A class skew: prio+promote = prio_edf+promote | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A class skew: prio+promote = hinted+promote | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A mixed: prio_edf = hinted | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A mixed: prio_edf+cap = hinted+cap | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A mixed: prio_edf+promote = hinted+promote | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A mixed cores2: prio_edf = hinted | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A mixed cores6: prio_edf = hinted | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A mixed cores8: prio_edf = hinted | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A deadlines: fifo = prio | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A deadlines: prio_edf = hinted | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A deadlines: prio_edf = edf | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration: fifo = prio | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration: fifo = prio_edf | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration: fifo = edf | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration: prio+cap = prio_edf+cap | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration: prio+cap = edf+cap | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration: prio+promote = prio_edf+promote | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration-mislabeled: fifo = prio | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration-mislabeled: fifo = prio_edf | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration-mislabeled: fifo = edf | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration-mislabeled: prio+cap = prio_edf+cap | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration-mislabeled: prio+cap = edf+cap | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
+| P15 | A/A duration-mislabeled: prio+promote = prio_edf+promote | tie | tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.00) | yes |
 
 ## SLO-load per configuration
 
@@ -136,13 +217,20 @@ Median [min-max] over seeds 1, 2, 3 and paths 15 / 25 us; binding kind (majority
 |---|---|---|---|---|
 | fifo | 0.74, 0.75, 0.74 | 0.72, 0.72, 0.72 | 0.73 [0.72-0.75] | short |
 | prio | 0.86, 0.86, 0.86 | 0.86, 0.86, 0.86 | 0.86 [0.86-0.86] | batch |
+| prio_edf | 0.86, 0.86, 0.86 | 0.86, 0.86, 0.86 | 0.86 [0.86-0.86] | batch |
 | hinted | 0.86, 0.86, 0.86 | 0.86, 0.86, 0.86 | 0.86 [0.86-0.86] | batch |
 | edf | 0.74, 0.75, 0.74 | 0.72, 0.72, 0.72 | 0.73 [0.72-0.75] | short |
 | fifo+rx | not modelled (= fifo) | | | |
+| prio+rx | not modelled (= prio) | | | |
+| prio_edf+rx | not modelled (= prio_edf) | | | |
 | hinted+rx | not modelled (= hinted) | | | |
+| edf+rx | not modelled (= edf) | | | |
 | prio+cap | 0.86, 0.86, 0.86 | 0.86, 0.86, 0.86 | 0.86 [0.86-0.86] | batch |
-| prio+promote | 0.92, 0.92, 0.92 | 0.92, 0.92, 0.92 | 0.92 [0.92-0.92] | short |
+| prio_edf+cap | 0.86, 0.86, 0.86 | 0.86, 0.86, 0.86 | 0.86 [0.86-0.86] | batch |
 | hinted+cap | 0.86, 0.86, 0.86 | 0.86, 0.86, 0.86 | 0.86 [0.86-0.86] | batch |
+| edf+cap | 0.74, 0.75, 0.75 | 0.72, 0.72, 0.72 | 0.73 [0.72-0.75] | short |
+| prio+promote | 0.92, 0.92, 0.92 | 0.92, 0.92, 0.92 | 0.92 [0.92-0.92] | short |
+| prio_edf+promote | 0.92, 0.92, 0.92 | 0.92, 0.92, 0.92 | 0.92 [0.92-0.92] | short |
 | hinted+promote | 0.92, 0.92, 0.92 | 0.92, 0.92, 0.92 | 0.92 [0.92-0.92] | short |
 
 ### class, cores2 (2 cores, pooled)
@@ -150,24 +238,45 @@ Median [min-max] over seeds 1, 2, 3 and paths 15 / 25 us; binding kind (majority
 | configuration | path 15 us | path 25 us | SLO-load | binding |
 |---|---|---|---|---|
 | fifo | 0.55, 0.54, 0.54 | 0.50, 0.50, 0.50 | 0.52 [0.50-0.55] | short |
+| prio | 0.76, 0.75, 0.75 | 0.76, 0.75, 0.75 | 0.75 [0.75-0.76] | batch |
+| prio_edf | 0.76, 0.75, 0.75 | 0.76, 0.75, 0.75 | 0.75 [0.75-0.76] | batch |
 | hinted | 0.76, 0.75, 0.75 | 0.76, 0.75, 0.75 | 0.75 [0.75-0.76] | batch |
+| edf | 0.55, 0.54, 0.54 | 0.50, 0.50, 0.50 | 0.52 [0.50-0.55] | short |
+| fifo+rx | not modelled (= fifo) | | | |
+| prio+rx | not modelled (= prio) | | | |
+| prio_edf+rx | not modelled (= prio_edf) | | | |
 | hinted+rx | not modelled (= hinted) | | | |
+| edf+rx | not modelled (= edf) | | | |
 
 ### class, cores6 (6 cores, pooled)
 
 | configuration | path 15 us | path 25 us | SLO-load | binding |
 |---|---|---|---|---|
 | fifo | 0.82, 0.82, 0.82 | 0.80, 0.80, 0.80 | 0.81 [0.80-0.82] | short |
+| prio | 0.90, 0.90, 0.90 | 0.90, 0.89, 0.90 | 0.90 [0.89-0.90] | batch |
+| prio_edf | 0.90, 0.90, 0.90 | 0.90, 0.89, 0.90 | 0.90 [0.89-0.90] | batch |
 | hinted | 0.90, 0.90, 0.90 | 0.90, 0.89, 0.90 | 0.90 [0.89-0.90] | batch |
+| edf | 0.82, 0.82, 0.82 | 0.80, 0.80, 0.80 | 0.81 [0.80-0.82] | short |
+| fifo+rx | not modelled (= fifo) | | | |
+| prio+rx | not modelled (= prio) | | | |
+| prio_edf+rx | not modelled (= prio_edf) | | | |
 | hinted+rx | not modelled (= hinted) | | | |
+| edf+rx | not modelled (= edf) | | | |
 
 ### class, cores8 (8 cores, pooled)
 
 | configuration | path 15 us | path 25 us | SLO-load | binding |
 |---|---|---|---|---|
 | fifo | 0.86, 0.86, 0.86 | 0.85, 0.84, 0.85 | 0.85 [0.84-0.86] | short |
+| prio | 0.93, 0.92, 0.92 | 0.92, 0.92, 0.92 | 0.92 [0.92-0.93] | batch |
+| prio_edf | 0.93, 0.92, 0.92 | 0.92, 0.92, 0.92 | 0.92 [0.92-0.93] | batch |
 | hinted | 0.93, 0.92, 0.92 | 0.92, 0.92, 0.92 | 0.92 [0.92-0.93] | batch |
+| edf | 0.86, 0.86, 0.86 | 0.85, 0.84, 0.85 | 0.85 [0.84-0.86] | short |
+| fifo+rx | not modelled (= fifo) | | | |
+| prio+rx | not modelled (= prio) | | | |
+| prio_edf+rx | not modelled (= prio_edf) | | | |
 | hinted+rx | not modelled (= hinted) | | | |
+| edf+rx | not modelled (= edf) | | | |
 
 ### class, skew (4 cores, percore, shares [0.4, 0.2, 0.2, 0.2])
 
@@ -175,8 +284,20 @@ Median [min-max] over seeds 1, 2, 3 and paths 15 / 25 us; binding kind (majority
 |---|---|---|---|---|
 | fifo | 0.71, 0.70, 0.70 | 0.68, 0.68, 0.68 | 0.69 [0.68-0.71] | short |
 | prio | 0.87, 0.87, 0.87 | 0.86, 0.87, 0.87 | 0.87 [0.86-0.87] | batch |
+| prio_edf | 0.87, 0.87, 0.87 | 0.86, 0.87, 0.87 | 0.87 [0.86-0.87] | batch |
 | hinted | 0.87, 0.87, 0.87 | 0.86, 0.87, 0.87 | 0.87 [0.86-0.87] | batch |
+| edf | 0.71, 0.70, 0.70 | 0.68, 0.68, 0.68 | 0.69 [0.68-0.71] | short |
+| fifo+rx | not modelled (= fifo) | | | |
+| prio+rx | not modelled (= prio) | | | |
+| prio_edf+rx | not modelled (= prio_edf) | | | |
+| hinted+rx | not modelled (= hinted) | | | |
+| edf+rx | not modelled (= edf) | | | |
+| prio+cap | 0.87, 0.87, 0.87 | 0.87, 0.87, 0.86 | 0.87 [0.86-0.87] | batch |
+| prio_edf+cap | 0.87, 0.87, 0.87 | 0.87, 0.87, 0.86 | 0.87 [0.86-0.87] | batch |
 | hinted+cap | 0.87, 0.87, 0.87 | 0.87, 0.87, 0.86 | 0.87 [0.86-0.87] | batch |
+| edf+cap | 0.71, 0.70, 0.71 | 0.68, 0.68, 0.68 | 0.69 [0.68-0.71] | short |
+| prio+promote | 0.90, 0.89, 0.89 | 0.90, 0.89, 0.89 | 0.89 [0.89-0.90] | short |
+| prio_edf+promote | 0.90, 0.89, 0.89 | 0.90, 0.89, 0.89 | 0.89 [0.89-0.90] | short |
 | hinted+promote | 0.90, 0.89, 0.89 | 0.90, 0.89, 0.89 | 0.89 [0.89-0.90] | short |
 
 ### class, skew-balanced (4 cores, percore)
@@ -185,8 +306,20 @@ Median [min-max] over seeds 1, 2, 3 and paths 15 / 25 us; binding kind (majority
 |---|---|---|---|---|
 | fifo | 0.71, 0.70, 0.70 | 0.68, 0.68, 0.67 | 0.69 [0.67-0.71] | short |
 | prio | 0.86, 0.86, 0.86 | 0.86, 0.86, 0.86 | 0.86 [0.86-0.86] | batch |
+| prio_edf | 0.86, 0.86, 0.86 | 0.86, 0.86, 0.86 | 0.86 [0.86-0.86] | batch |
 | hinted | 0.86, 0.86, 0.86 | 0.86, 0.86, 0.86 | 0.86 [0.86-0.86] | batch |
+| edf | 0.71, 0.70, 0.70 | 0.68, 0.68, 0.67 | 0.69 [0.67-0.71] | short |
+| fifo+rx | not modelled (= fifo) | | | |
+| prio+rx | not modelled (= prio) | | | |
+| prio_edf+rx | not modelled (= prio_edf) | | | |
+| hinted+rx | not modelled (= hinted) | | | |
+| edf+rx | not modelled (= edf) | | | |
+| prio+cap | 0.86, 0.86, 0.86 | 0.86, 0.86, 0.86 | 0.86 [0.86-0.86] | batch |
+| prio_edf+cap | 0.86, 0.86, 0.86 | 0.86, 0.86, 0.86 | 0.86 [0.86-0.86] | batch |
 | hinted+cap | 0.86, 0.86, 0.86 | 0.86, 0.86, 0.86 | 0.86 [0.86-0.86] | batch |
+| edf+cap | 0.71, 0.71, 0.70 | 0.68, 0.68, 0.67 | 0.69 [0.67-0.71] | short |
+| prio+promote | 0.90, 0.90, 0.90 | 0.90, 0.89, 0.90 | 0.90 [0.89-0.90] | short |
+| prio_edf+promote | 0.90, 0.90, 0.90 | 0.90, 0.89, 0.90 | 0.90 [0.89-0.90] | short |
 | hinted+promote | 0.90, 0.90, 0.90 | 0.90, 0.89, 0.90 | 0.90 [0.89-0.90] | short |
 
 ### mixed, base (4 cores, pooled)
@@ -200,13 +333,16 @@ Median [min-max] over seeds 1, 2, 3 and paths 15 / 25 us; binding kind (majority
 | edf | 0.91, 0.92, 0.93 | 0.91, 0.92, 0.93 | 0.92 [0.91-0.93] | bulk |
 | fifo+rx | not modelled (= fifo) | | | |
 | prio+rx | not modelled (= prio) | | | |
+| prio_edf+rx | not modelled (= prio_edf) | | | |
 | hinted+rx | not modelled (= hinted) | | | |
 | edf+rx | not modelled (= edf) | | | |
 | prio+cap | 0.85, 0.86, 0.86 | 0.85, 0.86, 0.86 | 0.86 [0.85-0.86] | batch |
-| prio+promote | 0.88, 0.89, 0.89 | 0.87, 0.88, 0.89 | 0.89 [0.87-0.89] | bulk |
+| prio_edf+cap | 0.85, 0.86, 0.86 | 0.85, 0.86, 0.86 | 0.86 [0.85-0.86] | batch |
 | hinted+cap | 0.85, 0.86, 0.86 | 0.85, 0.86, 0.86 | 0.86 [0.85-0.86] | batch |
-| hinted+promote | 0.90, 0.91, 0.91 | 0.89, 0.91, 0.91 | 0.91 [0.89-0.91] | bulk |
 | edf+cap | 0.91, 0.92, 0.93 | 0.91, 0.92, 0.93 | 0.92 [0.91-0.93] | batch |
+| prio+promote | 0.88, 0.89, 0.89 | 0.87, 0.88, 0.89 | 0.89 [0.87-0.89] | bulk |
+| prio_edf+promote | 0.90, 0.91, 0.91 | 0.89, 0.91, 0.91 | 0.91 [0.89-0.91] | bulk |
+| hinted+promote | 0.90, 0.91, 0.91 | 0.89, 0.91, 0.91 | 0.91 [0.89-0.91] | bulk |
 
 ### mixed, cores2 (2 cores, pooled)
 
@@ -214,9 +350,14 @@ Median [min-max] over seeds 1, 2, 3 and paths 15 / 25 us; binding kind (majority
 |---|---|---|---|---|
 | fifo | 0.54, 0.56, 0.56 | 0.50, 0.51, 0.51 | 0.53 [0.50-0.56] | tight |
 | prio | 0.75, 0.76, 0.75 | 0.75, 0.76, 0.75 | 0.75 [0.75-0.76] | batch |
+| prio_edf | 0.75, 0.76, 0.75 | 0.75, 0.76, 0.75 | 0.75 [0.75-0.76] | batch |
 | hinted | 0.75, 0.76, 0.75 | 0.75, 0.76, 0.75 | 0.75 [0.75-0.76] | batch |
 | edf | 0.85, 0.85, 0.86 | 0.84, 0.85, 0.85 | 0.85 [0.84-0.86] | bulk |
+| fifo+rx | not modelled (= fifo) | | | |
+| prio+rx | not modelled (= prio) | | | |
+| prio_edf+rx | not modelled (= prio_edf) | | | |
 | hinted+rx | not modelled (= hinted) | | | |
+| edf+rx | not modelled (= edf) | | | |
 
 ### mixed, cores6 (6 cores, pooled)
 
@@ -224,9 +365,14 @@ Median [min-max] over seeds 1, 2, 3 and paths 15 / 25 us; binding kind (majority
 |---|---|---|---|---|
 | fifo | 0.82, 0.82, 0.82 | 0.80, 0.80, 0.80 | 0.81 [0.80-0.82] | tight |
 | prio | 0.89, 0.89, 0.90 | 0.89, 0.89, 0.90 | 0.89 [0.89-0.90] | batch |
+| prio_edf | 0.89, 0.89, 0.90 | 0.89, 0.89, 0.90 | 0.89 [0.89-0.90] | batch |
 | hinted | 0.89, 0.89, 0.90 | 0.89, 0.89, 0.90 | 0.89 [0.89-0.90] | batch |
 | edf | 0.95, 0.94, 0.95 | 0.94, 0.94, 0.95 | 0.94 [0.94-0.95] | bulk |
+| fifo+rx | not modelled (= fifo) | | | |
+| prio+rx | not modelled (= prio) | | | |
+| prio_edf+rx | not modelled (= prio_edf) | | | |
 | hinted+rx | not modelled (= hinted) | | | |
+| edf+rx | not modelled (= edf) | | | |
 
 ### mixed, cores8 (8 cores, pooled)
 
@@ -234,9 +380,14 @@ Median [min-max] over seeds 1, 2, 3 and paths 15 / 25 us; binding kind (majority
 |---|---|---|---|---|
 | fifo | 0.86, 0.86, 0.86 | 0.84, 0.85, 0.85 | 0.85 [0.84-0.86] | tight |
 | prio | 0.92, 0.92, 0.92 | 0.92, 0.91, 0.92 | 0.92 [0.91-0.92] | batch |
+| prio_edf | 0.92, 0.92, 0.92 | 0.92, 0.91, 0.92 | 0.92 [0.91-0.92] | batch |
 | hinted | 0.92, 0.92, 0.92 | 0.92, 0.91, 0.92 | 0.92 [0.91-0.92] | batch |
 | edf | 0.96, 0.95, 0.97 | 0.96, 0.95, 0.96 | 0.96 [0.95-0.97] | bulk |
+| fifo+rx | not modelled (= fifo) | | | |
+| prio+rx | not modelled (= prio) | | | |
+| prio_edf+rx | not modelled (= prio_edf) | | | |
 | hinted+rx | not modelled (= hinted) | | | |
+| edf+rx | not modelled (= edf) | | | |
 
 ### deadlines, base (4 cores, pooled)
 
@@ -244,21 +395,35 @@ Median [min-max] over seeds 1, 2, 3 and paths 15 / 25 us; binding kind (majority
 |---|---|---|---|---|
 | fifo | 0.79, 0.79, 0.79 | 0.69, 0.69, 0.69 | 0.74 [0.69-0.79] | tight |
 | prio | 0.79, 0.79, 0.79 | 0.69, 0.69, 0.69 | 0.74 [0.69-0.79] | tight |
+| prio_edf | 0.98, 0.98, 0.98 | 0.98, 0.98, 0.98 | 0.98 [0.98-0.98] | tight |
 | hinted | 0.98, 0.98, 0.98 | 0.98, 0.98, 0.98 | 0.98 [0.98-0.98] | tight |
 | edf | 0.98, 0.98, 0.98 | 0.98, 0.98, 0.98 | 0.98 [0.98-0.98] | tight |
 | fifo+rx | not modelled (= fifo) | | | |
+| prio+rx | not modelled (= prio) | | | |
+| prio_edf+rx | not modelled (= prio_edf) | | | |
 | hinted+rx | not modelled (= hinted) | | | |
+| edf+rx | not modelled (= edf) | | | |
 
 ### duration, base (4 cores, pooled)
 
 | configuration | path 15 us | path 25 us | SLO-load | binding |
 |---|---|---|---|---|
 | fifo | 0.77, 0.77, 0.76 | 0.74, 0.75, 0.74 | 0.76 [0.74-0.77] | short |
+| prio | 0.77, 0.77, 0.76 | 0.74, 0.75, 0.74 | 0.76 [0.74-0.77] | short |
 | prio_edf | 0.77, 0.77, 0.76 | 0.74, 0.75, 0.74 | 0.76 [0.74-0.77] | short |
 | hinted | 0.93, 0.94, 0.94 | 0.93, 0.94, 0.94 | 0.94 [0.93-0.94] | long |
+| edf | 0.77, 0.77, 0.76 | 0.74, 0.75, 0.74 | 0.76 [0.74-0.77] | short |
 | fifo+rx | not modelled (= fifo) | | | |
+| prio+rx | not modelled (= prio) | | | |
+| prio_edf+rx | not modelled (= prio_edf) | | | |
 | hinted+rx | not modelled (= hinted) | | | |
+| edf+rx | not modelled (= edf) | | | |
+| prio+cap | 0.77, 0.77, 0.76 | 0.74, 0.75, 0.74 | 0.76 [0.74-0.77] | short |
+| prio_edf+cap | 0.77, 0.77, 0.76 | 0.74, 0.75, 0.74 | 0.76 [0.74-0.77] | short |
 | hinted+cap | 0.93, 0.94, 0.94 | 0.93, 0.94, 0.94 | 0.94 [0.93-0.94] | long |
+| edf+cap | 0.77, 0.77, 0.76 | 0.74, 0.75, 0.74 | 0.76 [0.74-0.77] | short |
+| prio+promote | 0.77, 0.77, 0.76 | 0.74, 0.75, 0.74 | 0.76 [0.74-0.77] | short |
+| prio_edf+promote | 0.77, 0.77, 0.76 | 0.74, 0.75, 0.74 | 0.76 [0.74-0.77] | short |
 | hinted+promote | 0.93, 0.94, 0.94 | 0.93, 0.94, 0.94 | 0.94 [0.93-0.94] | long |
 
 ### duration-mislabeled, base (4 cores, pooled)
@@ -266,10 +431,21 @@ Median [min-max] over seeds 1, 2, 3 and paths 15 / 25 us; binding kind (majority
 | configuration | path 15 us | path 25 us | SLO-load | binding |
 |---|---|---|---|---|
 | fifo | 0.76, 0.77, 0.77 | 0.74, 0.74, 0.74 | 0.75 [0.74-0.77] | short |
+| prio | 0.76, 0.77, 0.77 | 0.74, 0.74, 0.74 | 0.75 [0.74-0.77] | short |
 | prio_edf | 0.76, 0.77, 0.77 | 0.74, 0.74, 0.74 | 0.75 [0.74-0.77] | short |
 | hinted | 0.93, 0.93, 0.93 | 0.93, 0.92, 0.93 | 0.93 [0.92-0.93] | long |
+| edf | 0.76, 0.77, 0.77 | 0.74, 0.74, 0.74 | 0.75 [0.74-0.77] | short |
+| fifo+rx | not modelled (= fifo) | | | |
+| prio+rx | not modelled (= prio) | | | |
+| prio_edf+rx | not modelled (= prio_edf) | | | |
 | hinted+rx | not modelled (= hinted) | | | |
+| edf+rx | not modelled (= edf) | | | |
+| prio+cap | 0.76, 0.77, 0.77 | 0.74, 0.74, 0.74 | 0.75 [0.74-0.77] | short |
+| prio_edf+cap | 0.76, 0.77, 0.77 | 0.74, 0.74, 0.74 | 0.75 [0.74-0.77] | short |
 | hinted+cap | 0.93, 0.93, 0.93 | 0.93, 0.92, 0.93 | 0.93 [0.92-0.93] | long |
+| edf+cap | 0.76, 0.77, 0.77 | 0.74, 0.74, 0.74 | 0.75 [0.74-0.77] | short |
+| prio+promote | 0.76, 0.77, 0.77 | 0.74, 0.74, 0.74 | 0.75 [0.74-0.77] | short |
+| prio_edf+promote | 0.76, 0.77, 0.77 | 0.74, 0.74, 0.74 | 0.75 [0.74-0.77] | short |
 | hinted+promote | 0.93, 0.93, 0.93 | 0.93, 0.92, 0.93 | 0.93 [0.92-0.93] | long |
 
 ## Per kind at rho 0.8, 0.85, 0.9
@@ -286,6 +462,9 @@ Median over seeds; latencies with a 20 us path: p99 / mean / max, and the runque
 | prio | 0.80 | 66 / 32 / 74; 7 / 49 | 136 / 82 / 228; 12 / 158 | 350 / 103 / 795; 32 / 725 |
 | prio | 0.85 | 68 / 34 / 75; 9 / 50 | 145 / 86 / 245; 16 / 175 | 494 / 125 / 1019; 55 / 949 |
 | prio | 0.90 | 69 / 36 / 75; 11 / 50 | 157 / 91 / 272; 20 / 202 | 778 / 176 / 1479; 106 / 1409 |
+| prio_edf | 0.80 | 66 / 32 / 74; 7 / 49 | 136 / 82 / 228; 12 / 158 | 350 / 103 / 795; 32 / 725 |
+| prio_edf | 0.85 | 68 / 34 / 75; 9 / 50 | 145 / 86 / 245; 16 / 175 | 494 / 125 / 1019; 55 / 949 |
+| prio_edf | 0.90 | 69 / 36 / 75; 11 / 50 | 157 / 91 / 272; 20 / 202 | 778 / 176 / 1479; 106 / 1409 |
 | hinted | 0.80 | 66 / 32 / 74; 7 / 49 | 136 / 82 / 228; 12 / 158 | 350 / 103 / 795; 32 / 725 |
 | hinted | 0.85 | 68 / 34 / 75; 9 / 50 | 145 / 86 / 245; 16 / 175 | 494 / 125 / 1019; 55 / 949 |
 | hinted | 0.90 | 69 / 36 / 75; 11 / 50 | 157 / 91 / 272; 20 / 202 | 778 / 176 / 1479; 106 / 1409 |
@@ -295,12 +474,21 @@ Median over seeds; latencies with a 20 us path: p99 / mean / max, and the runque
 | prio+cap | 0.80 | 66 / 32 / 93; 7 / 68 | 136 / 82 / 248; 12 / 178 | 350 / 103 / 603; 32 / 533 |
 | prio+cap | 0.85 | 68 / 34 / 121; 9 / 96 | 148 / 86 / 378; 16 / 308 | 495 / 125 / 616; 54 / 546 |
 | prio+cap | 0.90 | 70 / 36 / 193; 11 / 168 | 211 / 93 / 572; 23 / 502 | 582 / 170 / 625; 100 / 555 |
-| prio+promote | 0.80 | 66 / 32 / 77; 7 / 52 | 142 / 83 / 347; 12 / 277 | 330 / 102 / 387; 31 / 316 |
-| prio+promote | 0.85 | 68 / 34 / 151; 9 / 125 | 188 / 88 / 363; 18 / 293 | 358 / 121 / 586; 51 / 515 |
-| prio+promote | 0.90 | 70 / 37 / 403; 12 / 378 | 321 / 100 / 441; 30 / 371 | 377 / 156 / 602; 86 / 532 |
+| prio_edf+cap | 0.80 | 66 / 32 / 93; 7 / 68 | 136 / 82 / 248; 12 / 178 | 350 / 103 / 603; 32 / 533 |
+| prio_edf+cap | 0.85 | 68 / 34 / 121; 9 / 96 | 148 / 86 / 378; 16 / 308 | 495 / 125 / 616; 54 / 546 |
+| prio_edf+cap | 0.90 | 70 / 36 / 193; 11 / 168 | 211 / 93 / 572; 23 / 502 | 582 / 170 / 625; 100 / 555 |
 | hinted+cap | 0.80 | 66 / 32 / 93; 7 / 68 | 136 / 82 / 248; 12 / 178 | 350 / 103 / 603; 32 / 533 |
 | hinted+cap | 0.85 | 68 / 34 / 121; 9 / 96 | 148 / 86 / 378; 16 / 308 | 495 / 125 / 616; 54 / 546 |
 | hinted+cap | 0.90 | 70 / 36 / 193; 11 / 168 | 211 / 93 / 572; 23 / 502 | 582 / 170 / 625; 100 / 555 |
+| edf+cap | 0.80 | 124 / 41 / 169; 15 / 143 | 175 / 86 / 353; 16 / 282 | 174 / 86 / 341; 16 / 271 |
+| edf+cap | 0.85 | 140 / 48 / 169; 23 / 143 | 219 / 94 / 421; 24 / 351 | 220 / 94 / 417; 24 / 347 |
+| edf+cap | 0.90 | 155 / 61 / 170; 36 / 144 | 313 / 112 / 569; 41 / 499 | 313 / 112 / 551; 42 / 481 |
+| prio+promote | 0.80 | 66 / 32 / 77; 7 / 52 | 142 / 83 / 347; 12 / 277 | 330 / 102 / 387; 31 / 316 |
+| prio+promote | 0.85 | 68 / 34 / 151; 9 / 125 | 188 / 88 / 363; 18 / 293 | 358 / 121 / 586; 51 / 515 |
+| prio+promote | 0.90 | 70 / 37 / 403; 12 / 378 | 321 / 100 / 441; 30 / 371 | 377 / 156 / 602; 86 / 532 |
+| prio_edf+promote | 0.80 | 66 / 32 / 77; 7 / 52 | 142 / 83 / 347; 12 / 277 | 330 / 102 / 387; 31 / 316 |
+| prio_edf+promote | 0.85 | 68 / 34 / 151; 9 / 125 | 188 / 88 / 363; 18 / 293 | 358 / 121 / 586; 51 / 515 |
+| prio_edf+promote | 0.90 | 70 / 37 / 403; 12 / 378 | 321 / 100 / 441; 30 / 371 | 377 / 156 / 602; 86 / 532 |
 | hinted+promote | 0.80 | 66 / 32 / 77; 7 / 52 | 142 / 83 / 347; 12 / 277 | 330 / 102 / 387; 31 / 316 |
 | hinted+promote | 0.85 | 68 / 34 / 151; 9 / 125 | 188 / 88 / 363; 18 / 293 | 358 / 121 / 586; 51 / 515 |
 | hinted+promote | 0.90 | 70 / 37 / 403; 12 / 378 | 321 / 100 / 441; 30 / 371 | 377 / 156 / 602; 86 / 532 |
@@ -327,18 +515,24 @@ Median over seeds; latencies with a 20 us path: p99 / mean / max, and the runque
 | prio+cap | 0.80 | 66 / 32 / 75; 7 / 49 | 66 / 32 / 75; 7 / 50 | 135 / 82 / 230; 12 / 160 | 352 / 103 / 613; 33 / 543 |
 | prio+cap | 0.85 | 68 / 34 / 146; 9 / 121 | 68 / 34 / 149; 9 / 124 | 149 / 86 / 347; 16 / 277 | 492 / 125 / 616; 55 / 546 |
 | prio+cap | 0.90 | 70 / 37 / 546; 12 / 520 | 70 / 37 / 544; 12 / 518 | 216 / 94 / 440; 23 / 370 | 585 / 174 / 629; 103 / 559 |
-| prio+promote | 0.80 | 66 / 32 / 75; 7 / 49 | 66 / 32 / 75; 7 / 50 | 143 / 83 / 330; 12 / 260 | 329 / 102 / 397; 32 / 327 |
-| prio+promote | 0.85 | 68 / 34 / 143; 9 / 118 | 68 / 34 / 154; 9 / 129 | 189 / 88 / 353; 18 / 283 | 358 / 121 / 582; 51 / 511 |
-| prio+promote | 0.90 | 70 / 37 / 415; 12 / 390 | 70 / 37 / 422; 12 / 396 | 322 / 101 / 459; 31 / 388 | 379 / 159 / 603; 89 / 533 |
+| prio_edf+cap | 0.80 | 65 / 30 / 75; 5 / 49 | 69 / 32 / 81; 7 / 56 | 135 / 82 / 230; 12 / 160 | 352 / 103 / 613; 33 / 543 |
+| prio_edf+cap | 0.85 | 68 / 32 / 111; 7 / 85 | 71 / 35 / 192; 9 / 167 | 149 / 86 / 347; 16 / 277 | 492 / 125 / 616; 55 / 546 |
+| prio_edf+cap | 0.90 | 69 / 34 / 538; 9 / 513 | 74 / 38 / 550; 13 / 525 | 216 / 94 / 440; 23 / 370 | 585 / 174 / 629; 103 / 559 |
 | hinted+cap | 0.80 | 65 / 30 / 75; 5 / 49 | 69 / 32 / 81; 7 / 56 | 135 / 82 / 230; 12 / 160 | 352 / 103 / 613; 33 / 543 |
 | hinted+cap | 0.85 | 68 / 32 / 111; 7 / 85 | 71 / 35 / 192; 9 / 167 | 149 / 86 / 347; 16 / 277 | 492 / 125 / 616; 55 / 546 |
 | hinted+cap | 0.90 | 69 / 34 / 538; 9 / 513 | 74 / 38 / 550; 13 / 525 | 216 / 94 / 440; 23 / 370 | 585 / 174 / 629; 103 / 559 |
-| hinted+promote | 0.80 | 65 / 30 / 75; 5 / 49 | 69 / 32 / 81; 7 / 55 | 139 / 82 / 263; 12 / 193 | 345 / 102 / 507; 32 / 437 |
-| hinted+promote | 0.85 | 68 / 32 / 94; 7 / 69 | 71 / 35 / 163; 9 / 138 | 165 / 87 / 345; 17 / 275 | 405 / 123 / 600; 53 / 530 |
-| hinted+promote | 0.90 | 69 / 34 / 188; 9 / 162 | 73 / 38 / 545; 13 / 520 | 256 / 98 / 435; 27 / 364 | 505 / 166 / 676; 95 / 606 |
 | edf+cap | 0.80 | 54 / 29 / 73; 4 / 48 | 223 / 48 / 366; 22 / 341 | 115 / 76 / 209; 6 / 139 | 311 / 105 / 454; 34 / 384 |
 | edf+cap | 0.85 | 55 / 30 / 73; 4 / 48 | 277 / 62 / 455; 37 / 429 | 131 / 78 / 289; 8 / 219 | 368 / 124 / 532; 54 / 462 |
 | edf+cap | 0.90 | 57 / 31 / 525; 5 / 500 | 360 / 92 / 556; 67 / 530 | 205 / 84 / 435; 14 / 365 | 453 / 162 / 608; 92 / 538 |
+| prio+promote | 0.80 | 66 / 32 / 75; 7 / 49 | 66 / 32 / 75; 7 / 50 | 143 / 83 / 330; 12 / 260 | 329 / 102 / 397; 32 / 327 |
+| prio+promote | 0.85 | 68 / 34 / 143; 9 / 118 | 68 / 34 / 154; 9 / 129 | 189 / 88 / 353; 18 / 283 | 358 / 121 / 582; 51 / 511 |
+| prio+promote | 0.90 | 70 / 37 / 415; 12 / 390 | 70 / 37 / 422; 12 / 396 | 322 / 101 / 459; 31 / 388 | 379 / 159 / 603; 89 / 533 |
+| prio_edf+promote | 0.80 | 65 / 30 / 75; 5 / 49 | 69 / 32 / 81; 7 / 55 | 139 / 82 / 263; 12 / 193 | 345 / 102 / 507; 32 / 437 |
+| prio_edf+promote | 0.85 | 68 / 32 / 94; 7 / 69 | 71 / 35 / 163; 9 / 138 | 165 / 87 / 345; 17 / 275 | 405 / 123 / 600; 53 / 530 |
+| prio_edf+promote | 0.90 | 69 / 34 / 188; 9 / 162 | 73 / 38 / 545; 13 / 520 | 256 / 98 / 435; 27 / 364 | 505 / 166 / 676; 95 / 606 |
+| hinted+promote | 0.80 | 65 / 30 / 75; 5 / 49 | 69 / 32 / 81; 7 / 55 | 139 / 82 / 263; 12 / 193 | 345 / 102 / 507; 32 / 437 |
+| hinted+promote | 0.85 | 68 / 32 / 94; 7 / 69 | 71 / 35 / 163; 9 / 138 | 165 / 87 / 345; 17 / 275 | 405 / 123 / 600; 53 / 530 |
+| hinted+promote | 0.90 | 69 / 34 / 188; 9 / 162 | 73 / 38 / 545; 13 / 520 | 256 / 98 / 435; 27 / 364 | 505 / 166 / 676; 95 / 606 |
 
 ### deadlines (pooled)
 
@@ -350,6 +544,9 @@ Median over seeds; latencies with a 20 us path: p99 / mean / max, and the runque
 | prio | 0.80 | 55 / 34 / 99; 4 / 68 | 55 / 34 / 102; 4 / 71 |
 | prio | 0.85 | 65 / 36 / 119; 6 / 89 | 65 / 36 / 121; 6 / 91 |
 | prio | 0.90 | 86 / 41 / 156; 10 / 126 | 86 / 41 / 160; 10 / 130 |
+| prio_edf | 0.80 | 37 / 31 / 43; 1 / 13 | 61 / 35 / 109; 5 / 79 |
+| prio_edf | 0.85 | 37 / 32 / 43; 1 / 13 | 73 / 37 / 136; 7 / 106 |
+| prio_edf | 0.90 | 37 / 32 / 45; 2 / 14 | 99 / 43 / 185; 13 / 155 |
 | hinted | 0.80 | 37 / 31 / 43; 1 / 13 | 61 / 35 / 109; 5 / 79 |
 | hinted | 0.85 | 37 / 32 / 43; 1 / 13 | 73 / 37 / 136; 7 / 106 |
 | hinted | 0.90 | 37 / 32 / 45; 2 / 14 | 99 / 43 / 185; 13 / 155 |
@@ -364,15 +561,36 @@ Median over seeds; latencies with a 20 us path: p99 / mean / max, and the runque
 | fifo | 0.80 | 119 / 39 / 251; 14 / 226 | 164 / 84 / 278; 14 / 208 |
 | fifo | 0.85 | 154 / 46 / 342; 21 / 317 | 199 / 91 / 376; 21 / 306 |
 | fifo | 0.90 | 222 / 62 / 463; 36 / 438 | 267 / 107 / 495; 36 / 425 |
+| prio | 0.80 | 119 / 39 / 251; 14 / 226 | 164 / 84 / 278; 14 / 208 |
+| prio | 0.85 | 154 / 46 / 342; 21 / 317 | 199 / 91 / 376; 21 / 306 |
+| prio | 0.90 | 222 / 62 / 463; 36 / 438 | 267 / 107 / 495; 36 / 425 |
 | prio_edf | 0.80 | 119 / 39 / 251; 14 / 226 | 164 / 84 / 278; 14 / 208 |
 | prio_edf | 0.85 | 154 / 46 / 342; 21 / 317 | 199 / 91 / 376; 21 / 306 |
 | prio_edf | 0.90 | 222 / 62 / 463; 36 / 438 | 267 / 107 / 495; 36 / 425 |
 | hinted | 0.80 | 66 / 31 / 75; 6 / 50 | 195 / 88 / 380; 18 / 310 |
 | hinted | 0.85 | 68 / 33 / 76; 8 / 51 | 243 / 98 / 476; 28 / 406 |
 | hinted | 0.90 | 69 / 36 / 76; 10 / 51 | 338 / 119 / 649; 49 / 578 |
+| edf | 0.80 | 119 / 39 / 251; 14 / 226 | 164 / 84 / 278; 14 / 208 |
+| edf | 0.85 | 154 / 46 / 342; 21 / 317 | 199 / 91 / 376; 21 / 306 |
+| edf | 0.90 | 222 / 62 / 463; 36 / 438 | 267 / 107 / 495; 36 / 425 |
+| prio+cap | 0.80 | 119 / 39 / 251; 14 / 226 | 164 / 84 / 278; 14 / 208 |
+| prio+cap | 0.85 | 154 / 46 / 342; 21 / 317 | 199 / 91 / 376; 21 / 306 |
+| prio+cap | 0.90 | 222 / 62 / 463; 36 / 438 | 267 / 107 / 495; 36 / 425 |
+| prio_edf+cap | 0.80 | 119 / 39 / 251; 14 / 226 | 164 / 84 / 278; 14 / 208 |
+| prio_edf+cap | 0.85 | 154 / 46 / 342; 21 / 317 | 199 / 91 / 376; 21 / 306 |
+| prio_edf+cap | 0.90 | 222 / 62 / 463; 36 / 438 | 267 / 107 / 495; 36 / 425 |
 | hinted+cap | 0.80 | 66 / 31 / 75; 6 / 50 | 195 / 88 / 380; 18 / 310 |
 | hinted+cap | 0.85 | 68 / 33 / 76; 8 / 51 | 243 / 98 / 476; 28 / 406 |
 | hinted+cap | 0.90 | 69 / 36 / 134; 10 / 108 | 338 / 119 / 608; 49 / 537 |
+| edf+cap | 0.80 | 119 / 39 / 251; 14 / 226 | 164 / 84 / 278; 14 / 208 |
+| edf+cap | 0.85 | 154 / 46 / 342; 21 / 317 | 199 / 91 / 376; 21 / 306 |
+| edf+cap | 0.90 | 222 / 62 / 463; 36 / 438 | 267 / 107 / 495; 36 / 425 |
+| prio+promote | 0.80 | 119 / 39 / 251; 14 / 226 | 164 / 84 / 278; 14 / 208 |
+| prio+promote | 0.85 | 154 / 46 / 342; 21 / 317 | 199 / 91 / 376; 21 / 306 |
+| prio+promote | 0.90 | 222 / 62 / 463; 36 / 438 | 267 / 107 / 495; 36 / 425 |
+| prio_edf+promote | 0.80 | 119 / 39 / 251; 14 / 226 | 164 / 84 / 278; 14 / 208 |
+| prio_edf+promote | 0.85 | 154 / 46 / 342; 21 / 317 | 199 / 91 / 376; 21 / 306 |
+| prio_edf+promote | 0.90 | 222 / 62 / 463; 36 / 438 | 267 / 107 / 495; 36 / 425 |
 | hinted+promote | 0.80 | 66 / 31 / 75; 6 / 50 | 195 / 88 / 380; 18 / 310 |
 | hinted+promote | 0.85 | 68 / 33 / 76; 8 / 51 | 243 / 98 / 476; 28 / 406 |
 | hinted+promote | 0.90 | 69 / 36 / 134; 10 / 108 | 338 / 119 / 608; 49 / 537 |
@@ -384,15 +602,36 @@ Median over seeds; latencies with a 20 us path: p99 / mean / max, and the runque
 | fifo | 0.80 | 118 / 39 / 271; 14 / 245 | 162 / 84 / 312; 14 / 242 | 164 / 84 / 257; 14 / 187 |
 | fifo | 0.85 | 155 / 47 / 356; 21 / 331 | 198 / 91 / 383; 21 / 313 | 202 / 92 / 339; 22 / 268 |
 | fifo | 0.90 | 228 / 62 / 508; 36 / 483 | 274 / 106 / 545; 36 / 475 | 278 / 107 / 545; 37 / 475 |
+| prio | 0.80 | 118 / 39 / 271; 14 / 245 | 162 / 84 / 312; 14 / 242 | 164 / 84 / 257; 14 / 187 |
+| prio | 0.85 | 155 / 47 / 356; 21 / 331 | 198 / 91 / 383; 21 / 313 | 202 / 92 / 339; 22 / 268 |
+| prio | 0.90 | 228 / 62 / 508; 36 / 483 | 274 / 106 / 545; 36 / 475 | 278 / 107 / 545; 37 / 475 |
 | prio_edf | 0.80 | 118 / 39 / 271; 14 / 245 | 162 / 84 / 312; 14 / 242 | 164 / 84 / 257; 14 / 187 |
 | prio_edf | 0.85 | 155 / 47 / 356; 21 / 331 | 198 / 91 / 383; 21 / 313 | 202 / 92 / 339; 22 / 268 |
 | prio_edf | 0.90 | 228 / 62 / 508; 36 / 483 | 274 / 106 / 545; 36 / 475 | 278 / 107 / 545; 37 / 475 |
 | hinted | 0.80 | 65 / 31 / 84; 6 / 59 | 205 / 90 / 403; 19 / 332 | 110 / 77 / 119; 6 / 49 |
 | hinted | 0.85 | 67 / 33 / 87; 8 / 62 | 263 / 101 / 573; 30 / 502 | 112 / 78 / 121; 8 / 51 |
 | hinted | 0.90 | 68 / 36 / 88; 10 / 62 | 380 / 123 / 752; 53 / 682 | 113 / 81 / 121; 10 / 51 |
+| edf | 0.80 | 118 / 39 / 271; 14 / 245 | 162 / 84 / 312; 14 / 242 | 164 / 84 / 257; 14 / 187 |
+| edf | 0.85 | 155 / 47 / 356; 21 / 331 | 198 / 91 / 383; 21 / 313 | 202 / 92 / 339; 22 / 268 |
+| edf | 0.90 | 228 / 62 / 508; 36 / 483 | 274 / 106 / 545; 36 / 475 | 278 / 107 / 545; 37 / 475 |
+| prio+cap | 0.80 | 118 / 39 / 271; 14 / 245 | 162 / 84 / 312; 14 / 242 | 164 / 84 / 257; 14 / 187 |
+| prio+cap | 0.85 | 155 / 47 / 356; 21 / 331 | 198 / 91 / 383; 21 / 313 | 202 / 92 / 339; 22 / 268 |
+| prio+cap | 0.90 | 228 / 62 / 508; 36 / 483 | 274 / 106 / 545; 36 / 475 | 278 / 107 / 545; 37 / 475 |
+| prio_edf+cap | 0.80 | 118 / 39 / 271; 14 / 245 | 162 / 84 / 312; 14 / 242 | 164 / 84 / 257; 14 / 187 |
+| prio_edf+cap | 0.85 | 155 / 47 / 356; 21 / 331 | 198 / 91 / 383; 21 / 313 | 202 / 92 / 339; 22 / 268 |
+| prio_edf+cap | 0.90 | 228 / 62 / 508; 36 / 483 | 274 / 106 / 545; 36 / 475 | 278 / 107 / 545; 37 / 475 |
 | hinted+cap | 0.80 | 65 / 31 / 84; 6 / 59 | 205 / 90 / 403; 19 / 332 | 110 / 77 / 119; 6 / 49 |
 | hinted+cap | 0.85 | 67 / 33 / 87; 8 / 62 | 263 / 101 / 571; 30 / 501 | 112 / 78 / 121; 8 / 51 |
 | hinted+cap | 0.90 | 69 / 36 / 381; 10 / 356 | 380 / 123 / 629; 53 / 558 | 114 / 81 / 370; 10 / 299 |
+| edf+cap | 0.80 | 118 / 39 / 271; 14 / 245 | 162 / 84 / 312; 14 / 242 | 164 / 84 / 257; 14 / 187 |
+| edf+cap | 0.85 | 155 / 47 / 356; 21 / 331 | 198 / 91 / 383; 21 / 313 | 202 / 92 / 339; 22 / 268 |
+| edf+cap | 0.90 | 228 / 62 / 508; 36 / 483 | 274 / 106 / 545; 36 / 475 | 278 / 107 / 545; 37 / 475 |
+| prio+promote | 0.80 | 118 / 39 / 271; 14 / 245 | 162 / 84 / 312; 14 / 242 | 164 / 84 / 257; 14 / 187 |
+| prio+promote | 0.85 | 155 / 47 / 356; 21 / 331 | 198 / 91 / 383; 21 / 313 | 202 / 92 / 339; 22 / 268 |
+| prio+promote | 0.90 | 228 / 62 / 508; 36 / 483 | 274 / 106 / 545; 36 / 475 | 278 / 107 / 545; 37 / 475 |
+| prio_edf+promote | 0.80 | 118 / 39 / 271; 14 / 245 | 162 / 84 / 312; 14 / 242 | 164 / 84 / 257; 14 / 187 |
+| prio_edf+promote | 0.85 | 155 / 47 / 356; 21 / 331 | 198 / 91 / 383; 21 / 313 | 202 / 92 / 339; 22 / 268 |
+| prio_edf+promote | 0.90 | 228 / 62 / 508; 36 / 483 | 274 / 106 / 545; 36 / 475 | 278 / 107 / 545; 37 / 475 |
 | hinted+promote | 0.80 | 65 / 31 / 84; 6 / 59 | 205 / 90 / 403; 19 / 332 | 110 / 77 / 119; 6 / 49 |
 | hinted+promote | 0.85 | 67 / 33 / 87; 8 / 62 | 263 / 101 / 571; 30 / 501 | 112 / 78 / 121; 8 / 51 |
 | hinted+promote | 0.90 | 69 / 36 / 381; 10 / 356 | 380 / 123 / 629; 53 / 558 | 114 / 81 / 370; 10 / 299 |
@@ -411,22 +650,62 @@ Answered / sent per class (completed by the last arrival + 1000 us), median over
 | prio | 1.1 | 0.90 | 0.90 | 0.90 | 359183 |
 | prio | 1.2 | 0.81 | 0.82 | 0.81 | 659757 |
 | prio | 1.3 | 0.74 | 0.74 | 0.74 | 914226 |
+| prio_edf | 1.0 | 1.00 | 1.00 | 1.00 | 5678 |
+| prio_edf | 1.1 | 0.90 | 0.90 | 0.90 | 359183 |
+| prio_edf | 1.2 | 0.81 | 0.82 | 0.81 | 659757 |
+| prio_edf | 1.3 | 0.74 | 0.74 | 0.74 | 914226 |
 | hinted | 1.0 | 1.00 | 1.00 | 1.00 | 5678 |
 | hinted | 1.1 | 0.90 | 0.90 | 0.90 | 359183 |
 | hinted | 1.2 | 0.81 | 0.82 | 0.81 | 659757 |
 | hinted | 1.3 | 0.74 | 0.74 | 0.74 | 914226 |
+| edf | 1.0 | 1.00 | 1.00 | 1.00 | 7274 |
+| edf | 1.1 | 0.90 | 0.90 | 0.90 | 360631 |
+| edf | 1.2 | 0.81 | 0.82 | 0.81 | 661154 |
+| edf | 1.3 | 0.74 | 0.74 | 0.74 | 915553 |
+| fifo+rx | 1.0 | 1.00 | 1.00 | 1.00 | 7274 |
+| fifo+rx | 1.1 | 0.90 | 0.90 | 0.90 | 360631 |
+| fifo+rx | 1.2 | 0.81 | 0.82 | 0.81 | 661154 |
+| fifo+rx | 1.3 | 0.74 | 0.74 | 0.74 | 915553 |
+| prio+rx | 1.0 | 1.00 | 1.00 | 1.00 | 5678 |
+| prio+rx | 1.1 | 0.90 | 0.90 | 0.90 | 359183 |
+| prio+rx | 1.2 | 0.81 | 0.82 | 0.81 | 659757 |
+| prio+rx | 1.3 | 0.74 | 0.74 | 0.74 | 914226 |
+| prio_edf+rx | 1.0 | 1.00 | 1.00 | 1.00 | 5678 |
+| prio_edf+rx | 1.1 | 0.90 | 0.90 | 0.90 | 359183 |
+| prio_edf+rx | 1.2 | 0.81 | 0.82 | 0.81 | 659757 |
+| prio_edf+rx | 1.3 | 0.74 | 0.74 | 0.74 | 914226 |
+| hinted+rx | 1.0 | 1.00 | 1.00 | 1.00 | 5678 |
+| hinted+rx | 1.1 | 0.90 | 0.90 | 0.90 | 359183 |
+| hinted+rx | 1.2 | 0.81 | 0.82 | 0.81 | 659757 |
+| hinted+rx | 1.3 | 0.74 | 0.74 | 0.74 | 914226 |
+| edf+rx | 1.0 | 1.00 | 1.00 | 1.00 | 7274 |
+| edf+rx | 1.1 | 0.90 | 0.90 | 0.90 | 360631 |
+| edf+rx | 1.2 | 0.81 | 0.82 | 0.81 | 661154 |
+| edf+rx | 1.3 | 0.74 | 0.74 | 0.74 | 915553 |
 | prio+cap | 1.0 | 1.00 | 1.00 | 1.00 | 7274 |
 | prio+cap | 1.1 | 0.90 | 0.90 | 0.90 | 360635 |
 | prio+cap | 1.2 | 0.81 | 0.82 | 0.81 | 661154 |
 | prio+cap | 1.3 | 0.74 | 0.74 | 0.74 | 915555 |
-| prio+promote | 1.0 | 1.00 | 1.00 | 1.00 | 7274 |
-| prio+promote | 1.1 | 0.90 | 0.90 | 0.90 | 360635 |
-| prio+promote | 1.2 | 0.81 | 0.82 | 0.81 | 661154 |
-| prio+promote | 1.3 | 0.74 | 0.74 | 0.74 | 915555 |
+| prio_edf+cap | 1.0 | 1.00 | 1.00 | 1.00 | 7274 |
+| prio_edf+cap | 1.1 | 0.90 | 0.90 | 0.90 | 360635 |
+| prio_edf+cap | 1.2 | 0.81 | 0.82 | 0.81 | 661154 |
+| prio_edf+cap | 1.3 | 0.74 | 0.74 | 0.74 | 915555 |
 | hinted+cap | 1.0 | 1.00 | 1.00 | 1.00 | 7274 |
 | hinted+cap | 1.1 | 0.90 | 0.90 | 0.90 | 360635 |
 | hinted+cap | 1.2 | 0.81 | 0.82 | 0.81 | 661154 |
 | hinted+cap | 1.3 | 0.74 | 0.74 | 0.74 | 915555 |
+| edf+cap | 1.0 | 1.00 | 1.00 | 1.00 | 7274 |
+| edf+cap | 1.1 | 0.90 | 0.90 | 0.90 | 360631 |
+| edf+cap | 1.2 | 0.81 | 0.82 | 0.81 | 661154 |
+| edf+cap | 1.3 | 0.74 | 0.74 | 0.74 | 915553 |
+| prio+promote | 1.0 | 1.00 | 1.00 | 1.00 | 7274 |
+| prio+promote | 1.1 | 0.90 | 0.90 | 0.90 | 360635 |
+| prio+promote | 1.2 | 0.81 | 0.82 | 0.81 | 661154 |
+| prio+promote | 1.3 | 0.74 | 0.74 | 0.74 | 915555 |
+| prio_edf+promote | 1.0 | 1.00 | 1.00 | 1.00 | 7274 |
+| prio_edf+promote | 1.1 | 0.90 | 0.90 | 0.90 | 360635 |
+| prio_edf+promote | 1.2 | 0.81 | 0.82 | 0.81 | 661154 |
+| prio_edf+promote | 1.3 | 0.74 | 0.74 | 0.74 | 915555 |
 | hinted+promote | 1.0 | 1.00 | 1.00 | 1.00 | 7274 |
 | hinted+promote | 1.1 | 0.90 | 0.90 | 0.90 | 360635 |
 | hinted+promote | 1.2 | 0.81 | 0.82 | 0.81 | 661154 |
@@ -439,8 +718,15 @@ Answered / sent per class (completed by the last arrival + 1000 us), median over
 - P6: deadlines edf SLO-load: DESIGN.md 0.79-0.85 (earlier rounds, measured), simulation 0.98 [0.98-0.98]
 - P12: class skewed vs balanced (per core, stealing): fifo: DESIGN.md lower, simulation tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.01)
 - P12: class skewed vs balanced (per core, stealing): prio: DESIGN.md lower, simulation tie (1.01, 1.00, 1.01, 1.01, 1.01, 1.01)
+- P12: class skewed vs balanced (per core, stealing): prio_edf: DESIGN.md lower, simulation tie (1.01, 1.00, 1.01, 1.01, 1.01, 1.01)
 - P12: class skewed vs balanced (per core, stealing): hinted: DESIGN.md lower, simulation tie (1.01, 1.00, 1.01, 1.01, 1.01, 1.01)
+- P12: class skewed vs balanced (per core, stealing): edf: DESIGN.md lower, simulation tie (1.00, 1.00, 1.00, 1.00, 1.00, 1.01)
+- P12: class skewed vs balanced (per core, stealing): prio+cap: DESIGN.md lower, simulation tie (1.01, 1.01, 1.01, 1.01, 1.01, 1.00)
+- P12: class skewed vs balanced (per core, stealing): prio_edf+cap: DESIGN.md lower, simulation tie (1.01, 1.01, 1.01, 1.01, 1.01, 1.00)
 - P12: class skewed vs balanced (per core, stealing): hinted+cap: DESIGN.md lower, simulation tie (1.01, 1.01, 1.01, 1.01, 1.01, 1.00)
+- P12: class skewed vs balanced (per core, stealing): edf+cap: DESIGN.md lower, simulation tie (1.00, 1.00, 0.99, 1.00, 1.01, 1.01)
+- P12: class skewed vs balanced (per core, stealing): prio+promote: DESIGN.md lower, simulation tie (1.00, 1.00, 0.99, 1.00, 0.99, 0.99)
+- P12: class skewed vs balanced (per core, stealing): prio_edf+promote: DESIGN.md lower, simulation tie (1.00, 1.00, 0.99, 1.00, 0.99, 0.99)
 - P12: class skewed vs balanced (per core, stealing): hinted+promote: DESIGN.md lower, simulation tie (1.00, 1.00, 0.99, 1.00, 0.99, 0.99)
 - P12: class hinted/fifo gain, skewed vs balanced (per core): DESIGN.md smaller when skewed, simulation 1.25 vs 1.25
 

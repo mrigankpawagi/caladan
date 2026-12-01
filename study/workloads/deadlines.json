@@ -25,10 +25,14 @@
  "configs": [
   "fifo",
   "prio",
+  "prio_edf",
   "hinted",
   "edf",
   "fifo+rx",
-  "hinted+rx"
+  "prio+rx",
+  "prio_edf+rx",
+  "hinted+rx",
+  "edf+rx"
  ],
  "aa_pairs": [
   [
@@ -36,17 +40,29 @@
    "prio"
   ],
   [
-   "hinted",
+   "prio_edf",
+   "hinted"
+  ],
+  [
+   "prio_edf",
    "edf"
+  ],
+  [
+   "fifo+rx",
+   "prio+rx"
+  ],
+  [
+   "prio_edf+rx",
+   "hinted+rx"
+  ],
+  [
+   "prio_edf+rx",
+   "edf+rx"
   ]
  ],
  "phases": [
   "search",
   "sweep"
  ],
- "not_run": {
-  "prio_edf": "hinted",
-  "prio+rx": "fifo+rx",
-  "edf+rx": "hinted+rx"
- }
+ "_configs": "every configuration runs (fifo, prio, prio_edf, hinted, edf, each also with +rx); configurations equal by construction are run both and compared as A/A pairs"
 }

@@ -24,27 +24,65 @@
  ],
  "configs": [
   "fifo",
+  "prio",
   "prio_edf",
   "hinted",
+  "edf",
   "fifo+rx",
+  "prio+rx",
+  "prio_edf+rx",
   "hinted+rx",
+  "edf+rx",
+  "prio+cap",
+  "prio_edf+cap",
   "hinted+cap",
+  "edf+cap",
+  "prio+promote",
+  "prio_edf+promote",
   "hinted+promote"
  ],
  "aa_pairs": [
   [
    "fifo",
+   "prio"
+  ],
+  [
+   "fifo",
    "prio_edf"
+  ],
+  [
+   "fifo",
+   "edf"
+  ],
+  [
+   "fifo+rx",
+   "prio+rx"
+  ],
+  [
+   "fifo+rx",
+   "prio_edf+rx"
+  ],
+  [
+   "fifo+rx",
+   "edf+rx"
+  ],
+  [
+   "prio+cap",
+   "prio_edf+cap"
+  ],
+  [
+   "prio+cap",
+   "edf+cap"
+  ],
+  [
+   "prio+promote",
+   "prio_edf+promote"
   ]
  ],
  "phases": [
   "search",
   "sweep"
  ],
- "not_run": {
-  "prio": "fifo",
-  "edf": "fifo",
-  "prio_edf+rx": "fifo+rx"
- },
- "_options": "+cap 0/500/0 (NORMAL: the larger of short 100-5 and long 550-50); +promote X = 500 (NORMAL's cap / 1 step) (DESIGN.md 6)"
+ "_options": "+cap 0/500/0 (NORMAL: the larger of short 100-5 and long 550-50); +promote X = 500 (NORMAL's cap / 1 step) (DESIGN.md 6)",
+ "_configs": "every configuration runs (fifo, prio, prio_edf, hinted, edf, each also with +rx; +cap, +promote with prio, prio_edf, hinted; edf+cap); configurations equal by construction are run both and compared as A/A pairs"
 }

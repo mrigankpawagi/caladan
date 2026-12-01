@@ -218,6 +218,11 @@ class FakeRunTest(unittest.TestCase):
         p = run(*args, "--pair", "A")
         self.assertNotIn("(attempt", p.stdout)
 
+    def test_plan_budget(self):
+        p = run("--plan")
+        self.assertIn("runs: 198 configurations", p.stdout)
+        self.assertIn("total with 15% contingency", p.stdout)
+
     def test_knee_f_from_base(self):
         p = run("overhead", "--dry-run", "--variant", "3class", "--session", "k3",
                 "--results", self.res)
