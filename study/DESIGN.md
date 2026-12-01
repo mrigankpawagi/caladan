@@ -271,3 +271,7 @@ Cores 2 and 8 are split: item 4 answers P11 (`fifo` against `hinted`) in window 
 - **Measurement:** only the server-side split is exact; ρ omits packet processing, so saturation comes before ρ = 1; overload depends on buffer sizes (pre-thread drops are class-blind; the overflow list is unbounded).
 - **Not studied:** burstable cores and IOKernel core allocation (earlier attempts collapsed at random).
 - **Not blind:** predictions draw on earlier rounds and a simulation, and *mixed*'s deadlines were chosen knowing them.
+
+## Dated notes (after pre-registration)
+
+- **2026-12-01, 19:00 UTC, before any measured run:** xl170s are not free until window 1, so an **additional session** runs the same protocol, unchanged, on CloudLab **c6525-25g** (AMD EPYC 7302P, 16 cores; Mellanox ConnectX-5 25 Gb), two pairs, starting now. It has its own session name and its own calibration (ρ defined from c6525 handler times), and it is reported as a **replication on different hardware**. The pre-registered predictions (§9) are judged on the xl170 sessions as planned. Where the two disagree, both are reported. The IOKernel runs without Intel bandwidth counters on AMD (`nobw`).
