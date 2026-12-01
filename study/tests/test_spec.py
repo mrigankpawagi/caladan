@@ -97,9 +97,11 @@ OVERHEAD = ["stock", "fifo", "prio", "hinted", "hinted+cap", "hinted+promote"]
 MATRIX = {
     ("class", "base"): FULL, ("class", "overload"): FULL, ("class", "skew"): FULL,
     ("class", "cores2"): POL + RX, ("class", "cores6"): POL + RX, ("class", "cores8"): POL + RX,
+    ("class", "cores2a"): ["fifo", "hinted"], ("class", "cores8a"): ["fifo", "hinted"],
+    ("mixed", "cores2a"): ["fifo", "hinted"], ("mixed", "cores8a"): ["fifo", "hinted"],
     ("mixed", "base"): FULL,
     ("mixed", "cores2"): POL + RX, ("mixed", "cores6"): POL + RX, ("mixed", "cores8"): POL + RX,
-    ("deadlines", "base"): POL + RX,
+    ("deadlines", "base"): POL + RX + ["prio+cap", "prio_edf+cap", "hinted+cap", "edf+cap"],
     ("duration", "base"): FULL, ("duration-mislabeled", "base"): FULL,
     ("overhead", "base"): OVERHEAD + ["fifo#2"],
     ("overhead", "cores4"): OVERHEAD, ("overhead", "cores6"): OVERHEAD,
@@ -107,29 +109,38 @@ MATRIX = {
 }
 
 
-def rxp(pairs):
-    return set(pairs) | {(a + "+rx", b + "+rx") for a, b in pairs}
+def pairs(*groups):
+    """Every pair within each group, order-free (DESIGN.md 5's A/A groups)."""
+    return {tuple(sorted((g[i], g[j]))) for g in groups for i in range(len(g))
+            for j in range(i + 1, len(g))}
 
 
-def optp(pairs):
-    return {(a + "+" + o, b + "+" + o) for o in ("cap", "promote") for a, b in pairs}
+def rx(*groups):
+    return list(groups) + [[c + "+rx" for c in g] for g in groups]
 
 
-CLASS_AA = rxp({("prio", "prio_edf"), ("prio", "hinted"), ("fifo", "edf")}) | \
-    optp({("prio", "prio_edf"), ("prio", "hinted")})
-DUR_AA = rxp({("fifo", "prio"), ("fifo", "prio_edf"), ("fifo", "edf")}) | \
-    {("prio+cap", "prio_edf+cap"), ("prio+cap", "edf+cap"), ("prio+promote", "prio_edf+promote")}
+CLASS_PLAIN = rx(["fifo", "edf"], ["prio", "prio_edf", "hinted"])
+CLASS_AA = pairs(["fifo", "edf", "edf+cap"], ["fifo+rx", "edf+rx"],
+                 ["prio", "prio_edf", "hinted"], ["prio+rx", "prio_edf+rx", "hinted+rx"],
+                 ["prio+cap", "prio_edf+cap", "hinted+cap"],
+                 ["prio+promote", "prio_edf+promote", "hinted+promote"])
+MIXED_PLAIN = rx(["prio_edf", "hinted"])
+DUR_AA = pairs(["fifo", "prio", "prio_edf", "edf", "prio+cap", "prio_edf+cap", "edf+cap",
+                "prio+promote", "prio_edf+promote"], ["fifo+rx", "prio+rx", "prio_edf+rx", "edf+rx"])
 AA = {
     ("class", "base"): CLASS_AA, ("class", "overload"): CLASS_AA, ("class", "skew"): CLASS_AA,
-    ("mixed", "base"): rxp({("prio_edf", "hinted")}) | optp({("prio_edf", "hinted")}),
-    ("deadlines", "base"): rxp({("fifo", "prio"), ("prio_edf", "hinted"), ("prio_edf", "edf")}),
+    ("mixed", "base"): pairs(*MIXED_PLAIN, ["prio_edf+cap", "hinted+cap"],
+                             ["prio_edf+promote", "hinted+promote"]),
+    ("deadlines", "base"): pairs(*rx(["fifo", "prio"], ["prio_edf", "hinted", "edf"]),
+                                 ["fifo", "prio", "prio+cap"],
+                                 ["prio_edf+cap", "hinted+cap", "edf+cap"]),
     ("duration", "base"): DUR_AA, ("duration-mislabeled", "base"): DUR_AA,
-    ("overhead", "base"): {("fifo", "fifo#2")},
-    ("overhead", "cores2-2us"): {("fifo", "fifo#2")},
+    ("overhead", "base"): pairs(["fifo", "fifo#2"]),
+    ("overhead", "cores2-2us"): pairs(["fifo", "fifo#2"]),
 }
 for _c in ("cores2", "cores6", "cores8"):
-    AA[("class", _c)] = rxp({("prio", "prio_edf"), ("prio", "hinted"), ("fifo", "edf")})
-    AA[("mixed", _c)] = rxp({("prio_edf", "hinted")})
+    AA[("class", _c)] = pairs(*CLASS_PLAIN)
+    AA[("mixed", _c)] = pairs(*MIXED_PLAIN)
 
 
 class DesignMatrixTest(unittest.TestCase):
@@ -140,7 +151,7 @@ class DesignMatrixTest(unittest.TestCase):
     def test_aa_pairs(self):
         for w in ("class", "mixed", "deadlines", "duration", "duration-mislabeled", "overhead"):
             for v in S.load_workload(w)["variant_names"]:
-                got = {tuple(p) for p in S.load_workload(w, v).get("aa_pairs", [])}
+                got = {tuple(sorted(p)) for p in S.load_workload(w, v).get("aa_pairs", [])}
                 self.assertEqual(got, AA.get((w, v), set()), (w, v))
 
     def test_every_allowed_configuration_runs(self):
@@ -149,12 +160,16 @@ class DesignMatrixTest(unittest.TestCase):
             for v in S.load_workload(w)["variant_names"]:
                 sp = S.load_workload(w, v)
                 self.assertNotIn("not_run", sp)
+                if v.endswith("a"):          # cores2a, cores8a: the early fifo/hinted copies
+                    self.assertEqual(sp["aa_copies"]["variant"], v[:-1])
+                    continue
                 for c in RX + POL:
                     self.assertIn(c, sp["configs"], (w, v))
 
     def test_option_constants(self):
         # DESIGN.md 6: +cap HIGH/NORMAL/LOW and +promote X per workload
         want = {"class": ("95 500 500", 250), "mixed": ("495 250 500", 250),
+                "deadlines": ("490 0 0", None),
                 "duration": ("0 500 0", 500), "duration-mislabeled": ("0 500 0", 500),
                 "overhead": ("500 500 500", 250)}
         for w, (cap, x) in want.items():
@@ -162,8 +177,9 @@ class DesignMatrixTest(unittest.TestCase):
                 sp = S.load_workload(w, v)
                 if any("+cap" in c or "+promote" in c for c in sp["configs"]):
                     self.assertEqual(S.option_lines(sp, ["cap"]), ["runtime_sched_cap_us " + cap])
-                    self.assertEqual(S.option_lines(sp, ["promote"]),
-                                     ["runtime_sched_promote_us %d" % x])
+                    if x is not None:
+                        self.assertEqual(S.option_lines(sp, ["promote"]),
+                                         ["runtime_sched_promote_us %d" % x])
 
     def test_no_pending_notes(self):
         for w in ("class", "mixed", "deadlines", "duration", "duration-mislabeled", "overhead"):

@@ -55,29 +55,27 @@
   "prio_edf+promote",
   "hinted+promote"
  ],
- "aa_pairs": [
-  [
-   "prio_edf",
-   "hinted"
-  ],
-  [
-   "prio_edf+rx",
-   "hinted+rx"
-  ],
-  [
-   "prio_edf+cap",
-   "hinted+cap"
-  ],
-  [
-   "prio_edf+promote",
-   "hinted+promote"
-  ]
- ],
  "phases": [
   "search",
   "sweep"
  ],
  "variants": {
+  "cores2a": {
+   "server_kthreads": 2,
+   "configs": [
+    "fifo",
+    "hinted"
+   ],
+   "aa_groups": [],
+   "aa_copies": {
+    "variant": "cores2",
+    "configs": [
+     "fifo",
+     "hinted"
+    ]
+   },
+   "_item": "DESIGN.md 10 item 4: fifo against hinted on 2 cores (P11), early; the full set runs in cores2 (item 7)"
+  },
   "cores2": {
    "server_kthreads": 2,
    "configs": [
@@ -92,7 +90,7 @@
     "hinted+rx",
     "edf+rx"
    ],
-   "aa_pairs": [
+   "aa_groups": [
     [
      "prio_edf",
      "hinted"
@@ -117,7 +115,7 @@
     "hinted+rx",
     "edf+rx"
    ],
-   "aa_pairs": [
+   "aa_groups": [
     [
      "prio_edf",
      "hinted"
@@ -127,6 +125,22 @@
      "hinted+rx"
     ]
    ]
+  },
+  "cores8a": {
+   "server_kthreads": 8,
+   "configs": [
+    "fifo",
+    "hinted"
+   ],
+   "aa_groups": [],
+   "aa_copies": {
+    "variant": "cores8",
+    "configs": [
+     "fifo",
+     "hinted"
+    ]
+   },
+   "_item": "DESIGN.md 10 item 4: fifo against hinted on 8 cores (P11), early; the full set runs in cores8 (item 7)"
   },
   "cores8": {
    "server_kthreads": 8,
@@ -142,7 +156,7 @@
     "hinted+rx",
     "edf+rx"
    ],
-   "aa_pairs": [
+   "aa_groups": [
     [
      "prio_edf",
      "hinted"
@@ -155,5 +169,24 @@
   }
  },
  "_options": "+cap 495/250/500 (HIGH: the larger of tight 100-5 and loose 500-5; NORMAL bulk 300-50; LOW batch 550-50); +promote X = 250 (DESIGN.md 6)",
- "_configs": "every configuration runs (fifo, prio, prio_edf, hinted, edf, each also with +rx; +cap, +promote with prio, prio_edf, hinted; edf+cap); configurations equal by construction are run both and compared as A/A pairs"
+ "_configs": "every configuration runs (fifo, prio, prio_edf, hinted, edf, each also with +rx; +cap, +promote with prio, prio_edf, hinted; edf+cap); configurations equal by construction are run both and compared as A/A pairs",
+ "aa_groups": [
+  [
+   "prio_edf",
+   "hinted"
+  ],
+  [
+   "prio_edf+rx",
+   "hinted+rx"
+  ],
+  [
+   "prio_edf+cap",
+   "hinted+cap"
+  ],
+  [
+   "prio_edf+promote",
+   "hinted+promote"
+  ]
+ ],
+ "_aa": "A/A groups (DESIGN.md 5): configurations expected to behave the same on this workload; both run, every pair within a group compared (P15)"
 }

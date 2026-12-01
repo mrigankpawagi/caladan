@@ -799,21 +799,38 @@ PRIORITY = {
     1: [("class", "base"), ("mixed", "base")],
     2: [("class", "overload")],
     3: [("overhead", "base")],
-    4: [("class", "cores2"), ("mixed", "cores2"), ("class", "cores8"), ("mixed", "cores8")],
+    4: [("class", "cores2a"), ("mixed", "cores2a"), ("class", "cores8a"), ("mixed", "cores8a")],
     5: [("class", "skew")],
     6: [("deadlines", "base"), ("duration", "base")],
-    7: [("class", "cores6"), ("mixed", "cores6"), ("overhead", "cores4"), ("overhead", "cores8"),
+    7: [("class", "cores2"), ("mixed", "cores2"), ("class", "cores8"), ("mixed", "cores8")],
+    8: [("class", "cores6"), ("mixed", "cores6"), ("overhead", "cores4"), ("overhead", "cores8"),
         ("overhead", "cores6"), ("duration-mislabeled", "base"), ("overhead", "3class")],
 }
 PRIORITY_TITLES = {
     1: "calibration (separately), class, mixed",
     2: "class overload",
     3: "overhead on 2 cores (pickbench by hand)",
-    4: "cores 2 and 8, class and mixed",
+    4: "cores 2 and 8: fifo, hinted on class and mixed",
     5: "class skewed",
     6: "deadlines, duration",
-    7: "cores 6; overhead on 4, 8, then 6 cores; duration-mislabeled; overhead 3-class",
+    7: "cores 2 and 8: the full set, fifo and hinted again",
+    8: "cores 6; overhead on 4, 8, then 6 cores; duration-mislabeled; overhead 3-class",
 }
+WINDOWS = [
+    ("window 1", "Dec 1 22:00 - Dec 2 04:00 UTC", {
+        "A": "calibration and smoke (README.md); then ./run.py class (passes 1-2; pass 3 "
+             "resumes in window 2)"}),
+    ("window 2", "Dec 2 06:00 - 16:00 UTC", {
+        "A": "cal-handler and smoke if the pair is new; --priority 1,2 (class pass 3, mixed, "
+             "overload)",
+        "B": "cal-handler and smoke; --priority 3,4,5 (overhead 2 cores, cores 2 and 8 fifo "
+             "and hinted, skew); pickbench on its server"}),
+    ("window 3", "Dec 3 08:00 - Dec 4 14:00 UTC", {
+        "A": "cal-handler and smoke if new; --priority 1,2,3,4,5,6,7,8 (what is left, in order)",
+        "B": "the same command: each takes the next unfinished variant the other does not hold; "
+             "then extra repeats and reruns"}),
+]
+
 
 # DESIGN.md 10's unit costs, in pair-hours
 COST_CONFIG_3REPEATS = 0.275      # one configuration's 3 searches and 3 sweeps
@@ -849,20 +866,6 @@ def budget():
     fixed = sum(h for _, h in COST_FIXED)
     total = (runs + fixed) * (1 + CONTINGENCY)
     return items, runs, fixed, total
-
-
-WINDOWS = [
-    ("window 1", "Dec 1 22:00 - Dec 2 04:00 UTC", {
-        "A": "calibration and smoke (README.md); then --priority 1,2,3,4,5,6,7 until the "
-             "window ends"}),
-    ("window 2", "Dec 2 06:00 - 16:00 UTC", {
-        "A": "cal-handler and smoke if the pair is new; --priority 1,2,3,4,5,6,7",
-        "B": "cal-handler and smoke; the same command: each takes the next variant in "
-             "priority order that is unfinished and not held by the other pair"}),
-    ("window 3", "Dec 3 08:00 - Dec 4 14:00 UTC", {
-        "A": "cal-handler and smoke if new; --priority 1,2,3,4,5,6,7",
-        "B": "the same; then extra repeats and reruns"}),
-]
 
 
 def plan_text():

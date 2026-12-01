@@ -48,48 +48,30 @@
   "prio_edf+promote",
   "hinted+promote"
  ],
- "aa_pairs": [
-  [
-   "fifo",
-   "prio"
-  ],
-  [
-   "fifo",
-   "prio_edf"
-  ],
-  [
-   "fifo",
-   "edf"
-  ],
-  [
-   "fifo+rx",
-   "prio+rx"
-  ],
-  [
-   "fifo+rx",
-   "prio_edf+rx"
-  ],
-  [
-   "fifo+rx",
-   "edf+rx"
-  ],
-  [
-   "prio+cap",
-   "prio_edf+cap"
-  ],
-  [
-   "prio+cap",
-   "edf+cap"
-  ],
-  [
-   "prio+promote",
-   "prio_edf+promote"
-  ]
- ],
  "phases": [
   "search",
   "sweep"
  ],
  "_options": "+cap 0/500/0, +promote X = 500, as duration (DESIGN.md 6)",
- "_configs": "every configuration runs (fifo, prio, prio_edf, hinted, edf, each also with +rx; +cap, +promote with prio, prio_edf, hinted; edf+cap); configurations equal by construction are run both and compared as A/A pairs"
+ "_configs": "every configuration runs (fifo, prio, prio_edf, hinted, edf, each also with +rx; +cap, +promote with prio, prio_edf, hinted; edf+cap); configurations equal by construction are run both and compared as A/A pairs",
+ "aa_groups": [
+  [
+   "fifo",
+   "prio",
+   "prio_edf",
+   "edf",
+   "prio+cap",
+   "prio_edf+cap",
+   "edf+cap",
+   "prio+promote",
+   "prio_edf+promote"
+  ],
+  [
+   "fifo+rx",
+   "prio+rx",
+   "prio_edf+rx",
+   "edf+rx"
+  ]
+ ],
+ "_aa": "A/A groups (DESIGN.md 5): configurations expected to behave the same on this workload; both run, every pair within a group compared (P15)"
 }

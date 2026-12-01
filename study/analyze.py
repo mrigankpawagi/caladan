@@ -1562,23 +1562,53 @@ def in_range(x, lo, hi):
     return x is not None and lo - TOL - 1e-9 <= x <= hi + TOL + 1e-9
 
 
+def arrival_order(spec):
+    """The plain policies that order this workload by arrival: those in the
+    A/A group with fifo (DESIGN.md 5)."""
+    for g in spec.get("aa_groups", []):
+        if "fifo" in g:
+            return [c for c in g if "+" not in c]
+    return ["fifo"]
+
+
+def arrival_group(spec):
+    """Every configuration in the A/A group with fifo (options included)."""
+    for g in spec.get("aa_groups", []):
+        if "fifo" in g:
+            return list(g)
+    return ["fifo"]
+
+
+def cores_variant(verdicts, w, cores):
+    """The variant holding fifo and hinted on `cores` cores: base for 4, the
+    early copy (cores<N>a, DESIGN.md 10 item 4) if run, else the full set."""
+    if cores == 4:
+        return "base"
+    for v in ("cores%da" % cores, "cores%d" % cores):
+        x = verdicts.get((w, v))
+        if x and "fifo" in x.sl:
+            return v
+    return "cores%d" % cores
+
+
 def evaluate_predictions(session, wds, verdicts, kn, pick_rows):
     ps = []
     V = lambda w, v="base": verdicts.get((w, v))  # noqa: E731
     vs = lambda Vx, a, b: Vx.verdict(a, b)[0] if Vx else "n/a"  # noqa: E731
 
     # P1
-    p = P("P1", "class: fifo = edf ~0.66-0.74, short binds; prio = hinted ~0.83-0.90, batch "
-                "binds; higher than fifo")
+    p = P("P1", "class: fifo = edf ~0.66-0.74, short binds; prio = prio_edf = hinted ~0.83-0.90, "
+                "batch binds; higher than fifo")
     x = V("class")
     if x and "fifo" in x.sl:
         p.check("fifo = edf: %s" % vs(x, "edf", "fifo"), vs(x, "edf", "fifo") == "tie")
         p.check("fifo median %s in 0.66-0.74 (+-0.03)" % fmt(x.median("fifo"), "%.2f"),
                 in_range(x.median("fifo"), 0.66, 0.74))
         p.check("fifo binds: %s" % x.binding("fifo"), x.binding("fifo") == "short")
-        p.check("prio = hinted: %s" % vs(x, "hinted", "prio"), vs(x, "hinted", "prio") == "tie")
+        for c in ("prio_edf", "hinted"):
+            p.check("prio = %s: %s" % (c, vs(x, c, "prio")), vs(x, c, "prio") == "tie")
         ref = False
-        for c in ("prio", "hinted"):
+        for c in ("prio", "prio_edf", "hinted"):
             if c in x.sl:
                 p.check("%s median %s in 0.83-0.90" % (c, fmt(x.median(c), "%.2f")),
                         in_range(x.median(c), 0.83, 0.90))
@@ -1590,13 +1620,14 @@ def evaluate_predictions(session, wds, verdicts, kn, pick_rows):
     ps.append(p.finish())
 
     # P2
-    p = P("P2", "class options: +cap ties plain; +promote higher (~0.88-0.93); batch max at 0.85 "
-                "<= ~650 us under both (plain above); short p99 at 0.85 rises <= 20%")
+    p = P("P2", "class options, each of prio, prio_edf, hinted: +cap ties plain; +promote higher "
+                "(~0.88-0.93); batch max at 0.85 <= ~650 us under both (plain above); short p99 "
+                "at 0.85 rises <= 20%; edf+cap ties edf and fifo")
     x = V("class")
     wd = wds.get("class")
     if x:
         ref, any_ = False, False
-        for base in ("prio", "hinted"):
+        for base in ("prio", "prio_edf", "hinted"):
             if base not in x.sl:
                 continue
             bp = med(list(kind_metric(wd, "base", base, "batch", 0.85, "max").values()))
@@ -1623,33 +1654,49 @@ def evaluate_predictions(session, wds, verdicts, kn, pick_rows):
                 if rr:
                     p.check("%s short p99 / plain at 0.85: %.3f <= 1.2" % (c, med(rr)),
                             med(rr) <= 1.2)
+        if "edf+cap" in x.sl:
+            any_ = True
+            for other in ("edf", "fifo"):
+                if other in x.sl:
+                    v = vs(x, "edf+cap", other)
+                    p.check("edf+cap vs %s: %s" % (other, v), v == "tie")
+                    ref = ref or (other == "edf" and v in ("higher", "lower"))
         p.refuted = ref if any_ else None
     ps.append(p.finish())
 
     # P3
-    p = P("P3", "+rx: fifo+rx ties fifo everywhere; on class and mixed each +rx ties or is lower "
-                "than plain; on duration hinted+rx ties or is higher")
+    p = P("P3", "+rx: on every policy that orders a workload by arrival (the A/A group with fifo) "
+                "+rx ties plain; on class and mixed, every core count, each +rx ties or is lower "
+                "than plain; on duration and -mislabeled hinted+rx ties or is higher")
     ref, any_ = False, False
     for (w, v), x in sorted(verdicts.items()):
         if w not in ("class", "mixed", "deadlines", "duration", "duration-mislabeled"):
             continue
+        arrival = arrival_order(x.spec)
         for c in sort_configs(x.sl):
             pol, opts, _ = S.parse_config(c)
             if opts != ["rx"] or pol not in x.sl:
                 continue
             vv = vs(x, c, pol)
-            if pol == "fifo":
+            if pol in arrival:
                 any_ = True
-                p.check("%s: fifo+rx vs fifo %s" % (name_of(w, v), vv), vv == "tie")
+                p.check("%s: %s vs %s %s (arrival order: tie)" % (name_of(w, v), c, pol, vv),
+                        vv == "tie")
                 ref = ref or vv in ("higher", "lower")
-            if w in ("class", "mixed") and pol != "fifo":
+            elif w in ("class", "mixed"):
                 any_ = True
                 p.check("%s: %s vs %s %s (tie or lower)" % (name_of(w, v), c, pol, vv),
                         vv in ("tie", "lower"))
                 ref = ref or vv == "higher"
-            elif w == "duration" and pol == "hinted":
-                p.check("duration: hinted+rx vs hinted %s (tie or higher)" % vv,
+            elif w in ("duration", "duration-mislabeled") and pol == "hinted":
+                p.check("%s: hinted+rx vs hinted %s (tie or higher)" % (name_of(w, v), vv),
                         vv in ("tie", "higher"))
+        if w in ("class", "mixed"):
+            for c in sort_configs(x.sl):
+                pol, opts, _ = S.parse_config(c)
+                if opts == ["rx"] and pol in arrival and pol in x.sl:
+                    vv = vs(x, c, pol)
+                    ref = ref or vv == "higher"
     p.refuted = ref if any_ else None
     ps.append(p.finish())
 
@@ -1693,7 +1740,8 @@ def evaluate_predictions(session, wds, verdicts, kn, pick_rows):
     if x and any(c in x.sl for c in ("prio+promote", "hinted+promote", "prio+cap",
                                      "hinted+cap", "edf+cap")):
         ref = False
-        for c in ("prio+cap", "prio+promote", "hinted+cap", "hinted+promote", "edf+cap"):
+        for c in ("prio+cap", "prio_edf+cap", "hinted+cap", "prio+promote", "prio_edf+promote",
+                  "hinted+promote", "edf+cap"):
             pl = S.plain(c)
             if c in x.sl and pl in x.sl:
                 v = vs(x, c, pl)
@@ -1713,7 +1761,12 @@ def evaluate_predictions(session, wds, verdicts, kn, pick_rows):
                     if rr:
                         p.check("%s p99 prio+promote vs hinted+promote at %.2f: %s"
                                 % (kind, rho, vv), vv == want)
-        for c in ("prio+cap", "hinted+cap"):
+        for o in ("cap", "promote"):
+            a_, b_ = "prio_edf+" + o, "hinted+" + o
+            if a_ in x.sl and b_ in x.sl:
+                vv = vs(x, a_, b_)
+                p.check("%s = %s: %s (P15)" % (a_, b_, vv), vv == "tie")
+        for c in ("prio+cap", "prio_edf+cap", "hinted+cap"):
             if c not in x.sl or not wd:
                 continue
             a = med(list(kind_metric(wd, "base", c, "tight", 0.9, "max").values()))
@@ -1725,42 +1778,54 @@ def evaluate_predictions(session, wds, verdicts, kn, pick_rows):
     ps.append(p.finish())
 
     # P6
-    p = P("P6", "deadlines: fifo = prio ~0.73-0.79; hinted, edf ~0.79-0.85, higher; hinted+rx "
-                ">= 0.88, higher than hinted")
+    p = P("P6", "deadlines: fifo = prio ~0.73-0.79; prio_edf = hinted = edf ~0.79-0.85, higher; "
+                "each of these three with +rx >= 0.88, higher than plain; fifo+rx, prio+rx tie "
+                "plain (P3)")
     x = V("deadlines")
     if x and "fifo" in x.sl:
         p.check("fifo = prio: %s" % vs(x, "prio", "fifo"), vs(x, "prio", "fifo") == "tie")
         p.check("fifo median %s in 0.73-0.79" % fmt(x.median("fifo"), "%.2f"),
                 in_range(x.median("fifo"), 0.73, 0.79))
         ref = False
-        for c in ("hinted", "edf"):
+        for c in ("prio_edf", "hinted", "edf"):
             if c in x.sl:
                 v = vs(x, c, "fifo")
                 p.check("%s vs fifo: %s (median %s, 0.79-0.85)" % (c, v, fmt(x.median(c), "%.2f")),
                         v == "higher" and in_range(x.median(c), 0.79, 0.85))
                 ref = ref or v != "higher"
-        if "hinted" in x.sl and "edf" in x.sl:
-            v = vs(x, "edf", "hinted")
-            p.check("hinted = edf: %s" % v, v == "tie")
-        if "hinted+rx" in x.sl:
-            v = vs(x, "hinted+rx", "hinted")
-            p.check("hinted+rx median %s >= 0.88, vs hinted %s" % (fmt(x.median("hinted+rx"), "%.2f"), v),
-                    (x.median("hinted+rx") or 0) >= 0.88 - TOL and v == "higher")
+            if c + "+rx" in x.sl and c in x.sl:
+                v = vs(x, c + "+rx", c)
+                m = x.median(c + "+rx")
+                p.check("%s+rx median %s >= 0.88, vs %s %s" % (c, fmt(m, "%.2f"), c, v),
+                        (m or 0) >= 0.88 - TOL and v == "higher")
+                ref = ref or v != "higher"
+        for a_, b_ in (("prio_edf", "hinted"), ("prio_edf", "edf"), ("hinted", "edf")):
+            if a_ in x.sl and b_ in x.sl:
+                v = vs(x, b_, a_)
+                p.check("%s = %s: %s" % (a_, b_, v), v == "tie")
+        for c in ("fifo", "prio"):
+            if c + "+rx" in x.sl and c in x.sl:
+                v = vs(x, c + "+rx", c)
+                p.check("%s+rx vs %s: %s (tie)" % (c, c, v), v == "tie")
         p.refuted = ref
     ps.append(p.finish())
 
     # P7
-    p = P("P7", "duration: fifo = prio_edf ~0.70-0.76; hinted ~0.87-0.93, higher; hinted+cap "
-                "and hinted+promote tie with hinted")
+    p = P("P7", "duration: fifo, prio, prio_edf, edf and their +cap/+promote ~0.70-0.76, all "
+                "tied; hinted ~0.87-0.93, higher; hinted+cap, hinted+promote tie hinted")
     x = V("duration")
     if x and "hinted" in x.sl:
-        p.check("fifo = prio_edf: %s" % vs(x, "prio_edf", "fifo"), vs(x, "prio_edf", "fifo") == "tie")
+        ref = False
+        for c in arrival_group(x.spec):
+            if c in x.sl and c != "fifo":
+                v = vs(x, c, "fifo")
+                p.check("%s vs fifo: %s (tie)" % (c, v), v == "tie")
         p.check("fifo median %s in 0.70-0.76" % fmt(x.median("fifo"), "%.2f"),
                 in_range(x.median("fifo"), 0.70, 0.76))
-        p.check("hinted median %s in 0.87-0.93, vs fifo %s" % (fmt(x.median("hinted"), "%.2f"),
-                                                               vs(x, "hinted", "fifo")),
-                in_range(x.median("hinted"), 0.87, 0.93) and vs(x, "hinted", "fifo") == "higher")
-        ref = False
+        v = vs(x, "hinted", "fifo")
+        p.check("hinted median %s in 0.87-0.93, vs fifo %s" % (fmt(x.median("hinted"), "%.2f"), v),
+                in_range(x.median("hinted"), 0.87, 0.93) and v == "higher")
+        ref = ref or (v != "higher" and v != "n/a")
         for c in ("hinted+cap", "hinted+promote"):
             if c in x.sl:
                 v = vs(x, c, "hinted")
@@ -1771,12 +1836,12 @@ def evaluate_predictions(session, wds, verdicts, kn, pick_rows):
 
     # P8
     p = P("P8", "duration-mislabeled: hinted within 0.03 of duration's, higher than fifo; "
-                "options tie hinted")
+                "hinted+cap, hinted+promote tie hinted; the other policies and options tie fifo")
     x, y = V("duration-mislabeled"), V("duration")
     if x and "hinted" in x.sl and "fifo" in x.sl:
         v = vs(x, "hinted", "fifo")
         p.check("hinted vs fifo: %s" % v, v == "higher")
-        p.refuted = v != "higher"
+        ref = v != "higher"
         if y and "hinted" in y.sl:
             d = abs(x.median("hinted") - y.median("hinted"))
             p.check("|hinted - duration's hinted| = %.2f <= 0.03" % d, d <= 0.03 + 1e-9)
@@ -1784,11 +1849,17 @@ def evaluate_predictions(session, wds, verdicts, kn, pick_rows):
             if c in x.sl:
                 vv = vs(x, c, "hinted")
                 p.check("%s vs hinted: %s" % (c, vv), vv == "tie")
+                ref = ref or vv in ("higher", "lower")
+        for c in arrival_group(x.spec):
+            if c in x.sl and c != "fifo":
+                vv = vs(x, c, "fifo")
+                p.check("%s vs fifo: %s (tie)" % (c, vv), vv == "tie")
+        p.refuted = ref
     ps.append(p.finish())
 
     # P9
     p = P("P9", "no starvation below saturation: every kind served at rho <= 0.9; batch max "
-                "under plain prio <= 3 x fifo's")
+                "under prio, prio_edf, hinted <= 3 x fifo's")
     bad, n = [], 0
     for (w, v) in sorted(verdicts):
         wd = wds[w]
@@ -1811,11 +1882,12 @@ def evaluate_predictions(session, wds, verdicts, kn, pick_rows):
         wd = wds.get("class")
         if wd and "base" in wd.variants:
             for rho in (0.8, 0.85, 0.9):
-                a = med(list(kind_metric(wd, "base", "prio", "batch", rho, "max").values()))
                 b = med(list(kind_metric(wd, "base", "fifo", "batch", rho, "max").values()))
-                if a is not None and b:
-                    p.check("class batch max at %.2f: prio %s / fifo %s = %.2f <= 3" % (
-                        rho, fmt(a), fmt(b), a / b), a / b <= 3)
+                for c in ("prio", "prio_edf", "hinted"):
+                    a = med(list(kind_metric(wd, "base", c, "batch", rho, "max").values()))
+                    if a is not None and b:
+                        p.check("class batch max at %.2f: %s %s / fifo %s = %.2f <= 3" % (
+                            rho, c, fmt(a), fmt(b), a / b), a / b <= 3)
     ps.append(p.finish())
 
     # P10
@@ -1841,8 +1913,8 @@ def evaluate_predictions(session, wds, verdicts, kn, pick_rows):
                     ok = ok and abs(hi - f["high"][0]) <= 0.10 + 1e-9 and \
                         abs(lo - f["low"][0]) <= 0.10 + 1e-9
                 p.check(txt, ok)
-                if c == "hinted" and abs(rho - 1.1) < 1e-9:
-                    ref = hi - lo >= 0.10 - 1e-9
+                if c in ("prio", "prio_edf", "hinted") and abs(rho - 1.1) < 1e-9:
+                    ref = bool(ref) or hi - lo >= 0.10 - 1e-9
                 ov = overflow_at(wd, "overload", c, rho, ("overload",))[0]
                 p.check("%s at %.1f: rq_overflow %s > 0" % (c, rho, fmt(ov)),
                         None if ov is None else ov > 0)
@@ -1856,7 +1928,8 @@ def evaluate_predictions(session, wds, verdicts, kn, pick_rows):
     for w in ("class", "mixed"):
         meds, gains, stol = {}, {}, {}
         wd = wds.get(w)
-        for cores, v in CORES_VARIANTS.items():
+        for cores in CORES_VARIANTS:
+            v = cores_variant(verdicts, w, cores)
             x = V(w, v)
             if x and "fifo" in x.sl:
                 meds[cores] = x.median("fifo")
@@ -2014,7 +2087,8 @@ def evaluate_predictions(session, wds, verdicts, kn, pick_rows):
     ps.append(p.finish())
 
     # P15
-    p = P("P15", "A/A: no construction pair is called different")
+    p = P("P15", "A/A: no pair within an A/A group (DESIGN.md 5) is called different; nor the "
+                 "copies of fifo and hinted on cores 2 and 8, nor the 2-core knee's fifo copies")
     any_, ref = False, False
     for (w, v), x in sorted(verdicts.items()):
         for m, a, b, vv, rr in x.aa:
@@ -2023,6 +2097,19 @@ def evaluate_predictions(session, wds, verdicts, kn, pick_rows):
             any_ = True
             p.check("%s %s = %s: %s" % (name_of(w, v), a, b, vv), vv not in ("higher", "lower"))
             ref = ref or vv in ("higher", "lower")
+        cp = x.spec.get("aa_copies")
+        y = verdicts.get((w, cp["variant"])) if cp else None
+        if y:
+            for c in cp["configs"]:
+                if c in x.sl and c in y.sl:
+                    vv, rr = RU.paired(values(x.sl[c]), values(y.sl[c]))
+                    if vv == "n/a":
+                        continue
+                    any_ = True
+                    p.check("%s %s = %s %s (copies, across pairs and days): %s" % (
+                        name_of(w, v), c, name_of(w, cp["variant"]), c, vv),
+                        vv not in ("higher", "lower"))
+                    ref = ref or vv in ("higher", "lower")
     if kn:
         for v, res in sorted(kn.items()):
             if res["aa_spread"] is not None:

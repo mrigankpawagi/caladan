@@ -32,19 +32,26 @@
   "prio+rx",
   "prio_edf+rx",
   "hinted+rx",
-  "edf+rx"
+  "edf+rx",
+  "prio+cap",
+  "prio_edf+cap",
+  "hinted+cap",
+  "edf+cap"
  ],
- "aa_pairs": [
+ "phases": [
+  "search",
+  "sweep"
+ ],
+ "_configs": "the five policies, each with and without +rx, and +cap with prio, prio_edf, hinted, edf (DESIGN-NOTES item 5, approved: one class, so +promote means nothing; +cap 490/0/0 makes overdue threads oldest-first); configurations equal by construction run both, as A/A pairs",
+ "aa_groups": [
   [
    "fifo",
-   "prio"
+   "prio",
+   "prio+cap"
   ],
   [
    "prio_edf",
-   "hinted"
-  ],
-  [
-   "prio_edf",
+   "hinted",
    "edf"
   ],
   [
@@ -53,16 +60,14 @@
   ],
   [
    "prio_edf+rx",
-   "hinted+rx"
+   "hinted+rx",
+   "edf+rx"
   ],
   [
-   "prio_edf+rx",
-   "edf+rx"
+   "prio_edf+cap",
+   "hinted+cap",
+   "edf+cap"
   ]
  ],
- "phases": [
-  "search",
-  "sweep"
- ],
- "_configs": "every configuration runs (fifo, prio, prio_edf, hinted, edf, each also with +rx); configurations equal by construction are run both and compared as A/A pairs"
+ "_aa": "A/A groups (DESIGN.md 5): configurations expected to behave the same on this workload; both run, every pair within a group compared (P15)"
 }

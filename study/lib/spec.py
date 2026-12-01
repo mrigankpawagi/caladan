@@ -14,9 +14,11 @@ function here, so it lives in one place:
 A workload file (workloads/<name>.json) lists its kinds (service time,
 weight, hint in loadgen's --hintmap syntax class:deadline_us:service_us with
 0 = not given), the configurations run on it, the phases (search, sweep,
-overload, knee), the A/A pairs (DESIGN.md 5, "aa_pairs": configurations equal
-by construction, both run and compared) and its variants (entries merged over
-the base). Every configuration the runtime accepts is run; parse_config
+overload, knee), the A/A groups (DESIGN.md 5, "aa_groups": configurations
+expected to behave the same, both run; load_workload lists every pair within
+a group as "aa_pairs"), "aa_copies" (configurations run again in another
+variant, compared across variants) and its variants (entries merged over the
+base). Every configuration the runtime accepts is run; parse_config
 rejects the combinations it refuses.
 """
 
@@ -217,6 +219,12 @@ def load_workload(path, variant=None):
     spec["variant_names"] = ["base"] * (not base.get("no_base", False)) + list(variants)
     for c in spec["configs"]:
         parse_config(c)
+    if "aa_groups" in spec:
+        # every pair within each group (DESIGN.md 5), plus any listed pairs
+        pairs = [list(p) for p in spec.get("aa_pairs", [])]
+        for g in spec["aa_groups"]:
+            pairs += [[g[i], g[j]] for i in range(len(g)) for j in range(i + 1, len(g))]
+        spec["aa_pairs"] = pairs
     for a, b in spec.get("aa_pairs", []):
         if a not in spec["configs"] or b not in spec["configs"]:
             raise SystemExit("workload %s/%s: A/A pair %s = %s is not run" % (

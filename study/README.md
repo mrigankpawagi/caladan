@@ -52,30 +52,40 @@ Smoke test first, on each pair: every configuration, one short level (with `runt
 ./run.py class --smoke --pair A            # results/class/smoke-<time>/, prints "smoke: OK"
 ./run.py mixed --smoke --pair A
 ./run.py overhead --smoke --pair A
+./run.py deadlines --smoke --pair A        # +cap on deadlines (490/0/0)
+./run.py duration --smoke --pair A         # +promote X = 500
 ./run.py class --variant skew --smoke --pair A   # also runs the skew probe (fails at once if the NIC sends every flow to one kthread)
 ```
 
-The session runs by DESIGN.md section 10's priority order. `./run.py --plan` prints it with the windows and the budget computed from the workload files (now 198 workload-variant configurations, 54.9 pair-hours of runs, 71.0 with setup, pickbench and 15% contingency, against 86 reserved). `--priority N[,M...]` runs the items' workload variants in order; finished cells are skipped, so the same command resumes after an interruption or in a later window, and a variant another process is running (the other pair, on the same `results/` directory) is skipped and left to it. Both pairs therefore run the same command and share the work in priority order.
+The session runs by DESIGN.md section 10's priority order. `./run.py --plan` prints it with the windows and the budget computed from the workload files: 210 workload-variant configurations, 58.2 pair-hours of runs, 74.8 with setup, pickbench and 15% contingency, against 86 reserved. `--priority N[,M...]` runs the items' workload variants in order; finished cells are skipped, so the same command resumes after an interruption or in a later window, and a variant another process is running (the other pair, on the same `results/` directory) is skipped and left to it, so two pairs never run the same variant and each pass's paired comparisons stay on one pair.
 
-| item | what | `--priority` runs |
-|---|---|---|
-| 1 | calibration (above), class, mixed | class, mixed |
-| 2 | overload | class overload |
-| 3 | overhead on 2 cores, pickbench (by hand, below) | overhead (knee, 2 cores) |
-| 4 | cores 2 and 8 | class and mixed, cores2 and cores8 |
-| 5 | skew | class skew |
-| 6 | deadlines, duration | deadlines, duration |
-| 7 | cores 6; overhead 4, 8, then 6 cores; duration-mislabeled; 3-class | class/mixed cores6, overhead cores4, cores8, cores6, duration-mislabeled, overhead 3class |
+| item | what | `--priority` runs | pair-hours |
+|---|---|---|---|
+| 1 | calibration (above), class, mixed | class, mixed | 9.4 + calibration |
+| 2 | overload | class overload | 1.9 |
+| 3 | overhead on 2 cores, pickbench (by hand, below) | overhead (knee, 2 cores) | 3.6 |
+| 4 | cores 2 and 8: `fifo`, `hinted` (P11) | class and mixed `cores2a`, `cores8a` | 2.2 |
+| 5 | skew | class skew | 4.7 |
+| 6 | deadlines, duration | deadlines, duration | 8.5 |
+| 7 | cores 2 and 8: the full set, `fifo` and `hinted` again (the copies are an A/A across pairs and days) | class and mixed `cores2`, `cores8` | 11.0 |
+| 8 | cores 6; overhead 4, 8, then 6 cores; duration-mislabeled; 3-class | class/mixed cores6, overhead cores4, cores8, cores6, duration-mislabeled, overhead 3class | 16.9 |
+
+The results directory is shared by the pairs only if both processes run on the same machine (the operator's checkout); run both from one checkout, each in its own shell or tmux window.
 
 ```
 # window 1 (Dec 1 22:00 - Dec 2 04:00 UTC), pair A: calibration and smoke (above), then
-./run.py --priority 1,2,3,4,5,6,7 --session main --pair A
+./run.py class --session main --pair A                    # passes 1-2; pass 3 resumes in window 2
 
-# windows 2 (Dec 2 06:00 - 16:00 UTC) and 3 (Dec 3 08:00 - Dec 4 14:00 UTC): on each new pair
-# cal-handler (above) and smoke first; then both pairs at once, each in its own shell or tmux window
-./run.py --priority 1,2,3,4,5,6,7 --session main --pair A
-./run.py --priority 1,2,3,4,5,6,7 --session main --pair B
+# window 2 (Dec 2 06:00 - 16:00 UTC): new pairs A and B (nodes.json), cal-handler and smoke on each, then
+./run.py --priority 1,2 --session main --pair A           # class pass 3, mixed, overload
+./run.py --priority 3,4,5 --session main --pair B         # overhead 2 cores, cores 2/8 fifo+hinted, skew; then pickbench on B's server
+
+# window 3 (Dec 3 08:00 - Dec 4 14:00 UTC): new pairs, cal-handler and smoke on each, then on both
+./run.py --priority 1,2,3,4,5,6,7,8 --session main --pair A
+./run.py --priority 1,2,3,4,5,6,7,8 --session main --pair B
 ```
+
+Interrupted (window end, ssh drop)? Run the same command again: finished cells are skipped, an interrupted cell restarts as a new attempt. When a `--priority` run ends it lists any variant it left to the other pair; rerun it once the other pair is done to confirm nothing is left.
 
 - Two pairs write one session safely: every result-file write holds `results/<workload>/<session>/.lock`, `meta.json` is changed by read-modify-write under it, and a variant being run holds `.variant-<variant>.lock`. A pass therefore runs on one pair, unless it is interrupted and resumed on another; the tables name the pairs of each repeat and flag repeats that mixed pairs.
 - Individual workloads still run as before: `./run.py class --variant cores2,cores8 --session main --pair B`.
