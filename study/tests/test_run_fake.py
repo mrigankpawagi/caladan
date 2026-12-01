@@ -257,6 +257,26 @@ class FakeRunTest(unittest.TestCase):
         self.assertIn("measured 330.0", got["notes"]["iters_per_us"])
         self.assertIn("WARNING: handler time of the 5 us service", p.stdout)
 
+    def test_write_calibration_client_reach_median(self):
+        """cal-client's reach per rate is the median over its repeats, not
+        the last repeat's."""
+        import json
+        cal = os.path.join(self.res, "cal.json")
+        cd = os.path.join(self.res, "c", "cal-client")
+        os.makedirs(cd)
+        cells, rows = [], []
+        for rep, sent in enumerate(["900000", "990000", "500000"]):
+            cell = "levels:c2:fifo:r%d" % rep
+            cells.append({"cell": cell, "attempt": 1, "status": "ok"})
+            rows.append({"cell": cell, "attempt": 1, "variant": "c2", "group": "all",
+                         "load_rps": "1000000", "sent_rps": sent})
+        R.append_csv(os.path.join(cd, "cells.csv"), cells)
+        R.append_csv(os.path.join(cd, "summary.csv"), rows)
+        run("--write-calibration", "c", "--data", self.res, "--calibration", cal)
+        with open(cal) as f:
+            got = json.load(f)
+        self.assertEqual(got["client_reach"], {"2": {"1000000": 0.9}})
+
     def test_extra_repeats(self):
         d = self.d("duration", "x")
         os.makedirs(d)

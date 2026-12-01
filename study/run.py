@@ -921,7 +921,8 @@ def write_calibration(session, out_root, path=None):
     calibration sessions: iterations per us
     (cal-iters), handler time per service time (cal-handler: Segments svc
     means), stock's light-load p99 (cal-stock: the median over repeats of
-    the all row's p99) and the client's reach per kthread count (cal-client),
+    the all row's p99) and the client's reach per kthread count and rate
+    (cal-client: the median over repeats of sent / offered),
     from <out_root>/<session>/cal-*/. client_kthreads is set from the reach
     (choose_client_kthreads) unless set already.
 
@@ -968,8 +969,12 @@ def write_calibration(session, out_root, path=None):
         rows = [r for r in R.valid_rows(os.path.join(out_root, session, "cal-client"), "summary.csv")
                 if r["group"] == "all" and r["variant"] == v]
         if rows:
-            reach[v[1:]] = {r["load_rps"]: round(rules.fnum(r["sent_rps"]) / float(r["load_rps"]), 4)
-                            for r in rows}
+            # the median over the repeats (one row per rate and repeat)
+            per = {}
+            for r in rows:
+                per.setdefault(r["load_rps"], []).append(
+                    rules.fnum(r["sent_rps"]) / float(r["load_rps"]))
+            reach[v[1:]] = {k: round(statistics.median(xs), 4) for k, xs in per.items()}
     for s_us, h in sorted((cal.get("handler_us") or {}).items(), key=lambda kv: float(kv[0])):
         if h and abs(h / float(s_us) - 1) > 0.10:
             log("WARNING: handler time of the %s us service is %.3f us (%+.0f%%): iters_per_us "
