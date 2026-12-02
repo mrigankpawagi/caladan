@@ -974,9 +974,13 @@ def write_calibration(session, out_root, path=None):
         notes["handler_us"] = "mean handler time per service time at light load, session %s" % session
     d = os.path.join(out_root, session, "cal-stock")
     rows = [r for r in R.valid_rows(d, "summary.csv") if r["group"] == "all"]
-    if rows:
-        cal["stock_light_p99_us"] = statistics.median(rules.fnum(r["p99"]) for r in rows)
-        notes["stock_light_p99_us"] = "stock, overhead traffic at light load, session %s" % session
+    # a level that failed to run has no p99: it is left out and counted in the note
+    p99s = [rules.fnum(r["p99"]) for r in rows if rules.fnum(r["p99"]) is not None]
+    if p99s:
+        cal["stock_light_p99_us"] = statistics.median(p99s)
+        notes["stock_light_p99_us"] = "stock, overhead traffic at light load, session %s%s" % (
+            session, "" if len(p99s) == len(rows) else
+            " (%d of %d levels failed to run, left out)" % (len(rows) - len(p99s), len(rows)))
     reach = {}
     for v in ("c2", "c4", "c6", "c8"):
         rows = [r for r in R.valid_rows(os.path.join(out_root, session, "cal-client"), "summary.csv")
@@ -985,9 +989,13 @@ def write_calibration(session, out_root, path=None):
             # the median over the repeats (one row per rate and repeat)
             per = {}
             for r in rows:
+                # a level that failed to run sent nothing that was measured: it is left out
+                if rules.fnum(r["sent_rps"]) is None:
+                    continue
                 per.setdefault(r["load_rps"], []).append(
                     rules.fnum(r["sent_rps"]) / float(r["load_rps"]))
-            reach[v[1:]] = {k: round(statistics.median(xs), 4) for k, xs in per.items()}
+            if per:
+                reach[v[1:]] = {k: round(statistics.median(xs), 4) for k, xs in per.items()}
     for s_us, h in sorted((cal.get("handler_us") or {}).items(), key=lambda kv: float(kv[0])):
         if h and abs(h / float(s_us) - 1) > 0.10:
             log("WARNING: handler time of the %s us service is %.3f us (%+.0f%%): iters_per_us "
