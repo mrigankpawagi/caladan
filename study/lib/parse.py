@@ -24,7 +24,10 @@ ROW_FIELDS = ["group", "dist", "sent_rps", "resp_rps", "dropped", "adherence",
               "p0", "p50", "p90", "p99", "p999", "p9999", "max", "deadline_met"]
 KEEP_PREFIXES = ("Group,", "all,", "class:", "kind:", "RtStats:", "Means:", "Segments:",
                  "Counts:", "Waits:", "RxKthreads:", "ConnRx:", "WARNING", "Aborting",
-                 "CLIENT_EXIT=", "thread '", "HARNESS")
+                 "CLIENT_EXIT=", "thread '", "HARNESS",
+                 # the reason a client failed: a panic's message, stat-connection errors
+                 "called `", "Stat receive error", "Failed to read stats", "Failed to parse stats",
+                 "Error", "error:")
 
 
 def _num(v):
