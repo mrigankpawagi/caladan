@@ -1,112 +1,159 @@
 # study/: scheduling hints in Caladan
 
-This directory holds a pre-registered study of scheduling policies that read the hints an application attaches to a request (class, deadline, duration: the expected service time). It measures a ladder of policies (`fifo`, `prio`, `prio_edf`, `hinted`, and the foil `edf`), with and without processing arrived packets before the runqueue (`+rx`), on six workloads on one CloudLab node, and measures what scheduling costs. The results are in [REPORT.md](REPORT.md).
+The harness and analysis for the pre-registered study in [DESIGN.md](DESIGN.md): which hint-aware scheduling policies are worth it on two nodes (server and client), what they cost, and who pays.
 
-The workloads are named by what they test. Files, directories and the commands below use their ids, and [DESIGN-v2.md](DESIGN-v2.md) and earlier PR comments use the old names W1–W6:
-
-| workload | file id | old name |
-|---|---|---|
-| class | `w2b-hol-class` | W2b |
-| deadlines | `w3-deadlines` | W3 |
-| duration | `w2a-hol-service` | W2a |
-| duration-mislabeled | `w4-wrong-hints` | W4 |
-| mixed | `w6-mixed-hints` | W6 |
-| cores | `w5-cores` | W5 |
-| overhead | `w1-overhead` | W1 |
-
-The hint DESIGN-v2.md calls *size* (`service_us` in the hints API) is called *duration*.
-
-The code under test (the policies, `runtime_sched_softirq_first`, the `CONFIG_SCHED_TRACE` build option and the loadgen's per-request time split) is in the code PR, [#8](https://github.com/mrigankpawagi/caladan/pull/8) (branch `hint-policies`). This branch adds only `study/` on top of it.
-
-## Folder map
+Two entry points: **`run_all.sh`** runs every experiment of a session and writes all measured data to `data/` (gitignored, published as a release, never committed); **`make_figures.sh`** regenerates every figure and table of the report from that data alone into `results/<session>/` (committed, and what the report links).
 
 ```
 study/
-  REPORT.md            the results, with every figure and table
-  DESIGN-v2.md         the pre-registration (metrics, SLOs, load grid, decision rule, predictions) and its dated amendments
-  DESIGN.md            the original plan, which DESIGN-v2.md amends
-  calibration.json     handler times measured in place (they define rho) and the testbed notes
-  nodes.json.example   the harness's node description; copy it to nodes.json (not committed)
-  run.py               the harness: runs one workload on the nodes
-  v2.py                the analysis (SLO-load, paired rule, tables, plots, scorecard, overhead knee, cited numbers)
-  stages.py            the secondary mean-wait check and the runqueue stage
-  heldout.py           the held-out test of the send -> enqueue stage
-  lib/                 queueing.py (textbook predictions), parse.py (client output), remote.py (ssh to the nodes)
-  workloads/           one JSON file per workload: kinds, hints, SLOs, load grid, cores
-  pickbench/           the pick-cost microbenchmark, its results and plot script
-  plots/               every figure in REPORT.md
-  results/             per-session summaries and the analysis outputs (below)
+  run_all.sh          the whole study for a session: calibration, pair checks and smoke, DESIGN.md 10's items, pickbench
+  make_figures.sh     every figure and table from data/<session>/ into results/<session>/
+  hardware/           per-hardware settings: xl170.json, c6525.json
+  run.py              one step (a workload, calibration, pair info, pickbench); run_all.sh drives it
+  analyze.py          SLO-load, verdicts, A/A, tables, figures, predictions; --knee, --predict, --simulate, --pickbench
+  lib/orchestrate.py  run_all.sh's steps
+  lib/spec.py         workloads, configurations, the SLO and cap rules, the settled constants
+  lib/rules.py        served / pass / collapse, the SLO-load search, the paired rule, the knee
+  lib/parse.py        the client's output
+  lib/results.py      the data files, the data directory's layout and resume bookkeeping
+  lib/queueing.py     the model behind DESIGN.md section 9 (M/G/k, M/G/1, Cobham)
+  lib/sim.py          the discrete-event simulation behind section 9's tails (lib/sim_report.py: --simulate)
+  lib/remote.py       ssh to the nodes; lib/fake.py simulated nodes (--fake, --dry-run)
+  workloads/          class, mixed, deadlines, duration, duration-mislabeled, overhead (+ variants), cal-*
+  pickbench/          cycles per pick (DESIGN.md 8.4)
+  tests/              unit and end-to-end tests (no hardware)
+  nodes.json.example  copy to nodes.json
+  data/               (gitignored) everything measured
+  results/<session>/  (committed) make_figures.sh's output; results/model-sim.md: the pre-registered simulation
 ```
 
-DESIGN-v2.md names `analyze.predictions()`; that function is now `predictions()` in [lib/queueing.py](lib/queueing.py), unchanged. The unit test of the policies is [tests/unit/sched_policy.c](../tests/unit/sched_policy.c) in the code PR (`make check-sched-policy` at the repository root).
+## Reproduce
 
-## Scripts
+**(a) Nodes.** Get one or two node pairs (server + client each) of one hardware type: CloudLab `xl170` (hardware profile `xl170`) or `c6525-25g` (profile `c6525`). Set each node up (below), then copy `nodes.json.example` to `nodes.json` and fill in one entry per pair under `"pairs"` (`A`, `B`): each pair's `server` and `client` with `ssh` (user@host), `ip` (experiment LAN) and `nic_pci` (`lspci | grep -i mellanox`); shared keys (`repo`, `repo_stock`, `netmask`, `gateway`, `port`) at the top level. IOKernel arguments and clock pinning come from the hardware profile, not from nodes.json. The code under test is `HEAD` of this checkout: commit and push first (run.py refuses uncommitted code or an unpushed `HEAD`, and builds `HEAD` on the nodes itself).
 
-| script | what it does | writes |
-|---|---|---|
-| [run.py](run.py) | runs one workload: builds the pushed commit on the node (with `CONFIG_SCHED_TRACE=y`), then runs every configuration × repeat, shuffled per repeat | `results/<workload>/<session>/` |
-| [v2.py](v2.py) | the analysis: SLO-load and the paired rule, per-kind tables, the time split, the scorecard, the overhead knee, the numbers REPORT cites (`./v2.py -h` and its docstring list the modes) | `tables*.md`, `perkind*.md`, `knee.md`, `results/scorecard-*.md`, `results/numbers-*.md`, `plots/` |
-| [stages.py](stages.py) | the secondary mean-wait check at the measured busy fraction, and the runqueue stage | `results/stages-<session>.md` |
-| [heldout.py](heldout.py) | the held-out test of the send → enqueue stage | `results/heldout-<session>.md` |
-| [lib/queueing.py](lib/queueing.py) | textbook mean-wait predictions (Allen–Cunneen, M/G/1, Cobham) | – |
-| [lib/parse.py](lib/parse.py), [lib/remote.py](lib/remote.py) | parse the client's output; run commands on the nodes | – |
-| [pickbench/pickbench.c](pickbench/pickbench.c) | cycles per pick by policy and runqueue depth (`cc -O3 -march=native`) | CSV on stdout |
-| [pickbench/plot.py](pickbench/plot.py) | plots pickbench's CSV | `plots/pickbench.png` |
-
-## Results layout
-
-`results/<workload>/<session>/` holds one session of one workload. The workloads are `w1-overhead`, `w2a-hol-service`, `w2b-hol-class`, `w3-deadlines`, `w4-wrong-hints`, `w5-cores` (variants `cores2`, `cores4`, `cores6`, `burst`), `w6-mixed-hints`, and the calibrations `cal-handler` and `cal-client` (files in [workloads/](workloads)).
-
-| file | what it is |
-|---|---|
-| `summary.csv` | latency per run, load and request kind (one row per configuration, repeat, load and group) |
-| `segments.csv` | the per-request time split (client lag, send → enqueue, runqueue, handler, reply path), mean and slowest 1% |
-| `counters.csv` | the server runtime's counters per run and load |
-| `meta.json` | the commit measured, settings, shuffled run order, CPU clock |
-| `tables[-<variant>].md`, `perkind[-<variant>].md`, `knee.md` | the analysis outputs REPORT cites |
-| `iok-preempt.csv` | (`w5-cores/diag` only) IOKernel PREEMPT events per run, counted from the raw IOKernel logs |
-| `raw/` | not in the branch: in the data release (below) |
-
-A run is named `<config>__<variant>__r<repeat>`: `<config>` is a policy, optionally with `+rx`, or `stock` (a build with `CONFIG_THREAD_HINTS=n`); `<variant>` is the workload variant (`base` if it has none). The files at the top of `results/` (`scorecard-v2.md`, `numbers-v2.md`, `stages-v2.md`, `heldout-v2.md`) cover every workload.
-
-| session | what | workloads |
-|---|---|---|
-| `v2` | the main runs, 3 repeats (overhead: 2, in two stages) | all; the burst variant of cores here is the first, invalid run |
-| `v2b` | the rerun of the burst variant of cores, a fresh server per level | `w5-cores` (burst) |
-| `v2cost` | per-pick counters on (`--stats on`), 1 repeat | `w2b-hol-class` |
-| `diag` | burst diagnostic: fifo at ρ = 0.7, 6 runs, IOKernel stats on | `w5-cores` (burst) |
-| `cal` | in-place handler times; whether the client keeps up | `cal-handler`, `cal-client` |
-
-The overhead workload file's `knee_rule` note cites session `s1`; that session belongs to the earlier exploratory version, which is in this branch's history.
-
-## Raw data
-
-The client's raw output per run and load (`raw/<run>/rps<N>.out`) and the IOKernel logs of the `diag` session (`raw/<run>/rps<N>.iok`), 1,344 files, are in the release [hint-study-data-v2](https://github.com/mrigankpawagi/caladan/releases/tag/hint-study-data-v2) (tag `hint-study-data-v2`, commit 70b9c49). It holds `study/results/` exactly as of that commit; its summary files are identical to the ones here. To restore it, at the repository root:
+**(b) Run everything** (from `study/`, in tmux; one command per session):
 
 ```
-gh release download hint-study-data-v2 --repo mrigankpawagi/caladan
-sha256sum -c SHA256SUMS     # hint-study-data-v2.tar.gz: ad4ffe6ef98302d933878fa13e2010d99833dbe5fb32d631c1412f35ad689849
-tar xzf hint-study-data-v2.tar.gz
+./run_all.sh --session main --hardware xl170 --pairs A,B
 ```
 
-No command in [REPORT.md](REPORT.md#reproducing) needs it: the analysis reads only the summaries. With the raw files present, `./v2.py --numbers v2` recounts `iok-preempt.csv` from the IOKernel logs.
+It runs, in order: a check of each pair (hostnames; NIC firmware against the profile's minimum: below it, stop); the hardware's calibration on the first pair if `data/calibration-<hardware>.json` is missing or incomplete (iterations per µs, `cal-handler`: defines ρ, `cal-stock`: the knee bound, `cal-client`: chooses `client_kthreads`; another hardware's calibration is never touched; if the 10 and 50 µs services' handler times are > 25% off the named times, it stops and prints the `iters_per_us_manual` to set); per new node pair (by hostnames) or new code, a handler-time check against the calibration (> 2% reported, DESIGN.md 8.5) and the smoke checks (class, mixed, overhead, deadlines, duration, class skew; a failure stops everything, naming the pair, workload and log); DESIGN.md 10's priority items 1-8 in order, one process per pair, each variant on one pair (variant locks), in rounds until nothing is left in error; then pickbench on each pair's server. Interrupted (window end, ssh drop, Ctrl-C)? **Rerun the same command**: finished calibration, setup and cells are skipped; an interrupted cell restarts as a new attempt. Next window with new nodes: update `nodes.json` (same pair names) and rerun; the new pairs get their check and smoke automatically. `--items 1,2` narrows the items; `--pairs A` runs on one pair; `--data DIR` moves the data; arguments after `--` go to every plan step (e.g. `-- --repeats 1`). Logs: `data/<session>/logs/<pair>-<step>.log`. Exit status: 0 complete, 1 stopped (message says why), 3 work left in error (rerun), 130 interrupted.
 
-## Plots
-
-- `plots/v2-<workload>-<session>[-<variant>].png`: each kind's p99/SLO by load, and the SLO-load per configuration
-- `plots/v2-<workload>-<session>-split.png`: where one kind's time goes at the top load
-- `plots/v2-scorecard-<session>.png`: SLO-load of every configuration on every workload
-- `plots/pickbench.png`: cycles per pick
-
-## The overhead knee search (two stages)
+**(c) Figures and tables:**
 
 ```
-./run.py workloads/w1-overhead.json --session S --repeats 2        # stage 1: the 40 k grid
-./v2.py --brackets w1-overhead S                                    # per configuration: the 10 k levels inside its bracket
-./run.py workloads/w1-overhead.json --session S --repeats 2 --policy <config> --rps <levels>   # stage 2, per configuration
-./v2.py --knee w1-overhead S                                        # results/w1-overhead/S/knee.md
+./make_figures.sh main                     # data/main/ -> results/main/ (PNG + Markdown; index.md lists them)
+./make_figures.sh main --data /path/to/data --out /tmp/main-figs
 ```
 
-## Reproducing
+It reads only `data/<session>/` and writes F1-F9 (`plots/`), T1, T2, T4 (`<workload>/tables[-<variant>].md`), T3 (`overhead/knee.md`), `scorecard.md`, `scaling.md`, `predictions.md` (T5), `model-predictions.md`, `model-sim.md` and `pickbench[-<node>].md`, into a fresh directory that replaces `results/<session>/`. Rerunning gives byte-identical files. Needs Python 3 with matplotlib and numpy.
 
-The analysis runs from the committed data with Python 3 and matplotlib; [REPORT.md](REPORT.md#reproducing) lists every command. New runs need a node set up for Caladan (its IOKernel, DPDK and the Rust toolchain for `apps/loadgen`), `nodes.json`, and a pushed, clean commit: `run.py` builds that commit on the node with `CONFIG_SCHED_TRACE=y` (the per-request time split needs it) and refuses uncommitted changes to the code under test.
+**(d) Without hardware:** download the session's data release, unpack it so that `data/<session>/` exists, and run only (c).
+
+### Data layout (`data/`, gitignored)
+
+```
+data/calibration-<hardware>.json        the hardware's calibration (rho, knee bound, client kthreads)
+data/calibration-<hardware>/cal-*/      its runs
+data/<session>/session.json             hardware (one per session) and every node pair seen: hostnames, NIC firmware, CPU
+data/<session>/calibration-<hw>.json    the calibration the session ran with (all make_figures.sh needs besides the rows)
+data/<session>/<workload>/              summary.csv, segments.csv, waits.csv, counters.csv, cells.csv, meta.json, raw/
+data/<session>/setup/<pair>-<server>-<client>/   that pair's cal-handler, smoke, setup.json
+data/<session>/pickbench/<pair>-<host>.csv      pickbench per server (+ .meta.json: clock, commit)
+data/<session>/logs/                    run_all.sh's step logs
+```
+
+Every row of the CSVs and every `cells.csv` row records `hardware`, `pair`, `server_host`, `client_host` and `code_sha`. `raw/<cell>/a<attempt>/` holds the client's output per level and the IOKernel's and server's logs. A session made with the old layout (`results/<workload>/<session>/`) moves with `./run.py --migrate results`.
+
+### Hardware profiles (`hardware/<name>.json`)
+
+| profile | nodes | IOKernel | server kthreads | clock | NIC firmware |
+|---|---|---|---|---|---|
+| `xl170` | Intel Xeon E5-2640 v4, 10 cores | `ias noht` | ≤ 8 (2/4/6/8) | performance governor, `intel_pstate/no_turbo` 1 (2.4 GHz) | ConnectX-4 Lx ≥ 14.32 |
+| `c6525` | AMD EPYC 7302P, 16 cores (c6525-25g) | `ias nobw noht` | ≤ 8 (2/4/6/8, as the design; cores 10-15 idle) | performance governor, `cpufreq/boost` 0 | ConnectX-5: recorded |
+
+Each profile also names its calibration file. A session is one hardware (`session.json`); use another session name for another hardware.
+
+### A fresh node pair (CloudLab xl170 or c6525-25g, Ubuntu 22.04)
+
+On both nodes of the pair (once per pair; run.py then builds the tested commit itself):
+
+```
+sudo apt-get update && sudo apt-get install -y make gcc cmake pkg-config libnl-3-dev libnl-route-3-dev \
+  libnuma-dev uuid-dev libssl-dev libaio-dev libcunit1-dev libclang-dev libncurses-dev meson \
+  python3-pyelftools libarchive-dev nettle-dev libacl1-dev liblzma-dev libzstd-dev liblz4-dev \
+  libbz2-dev zlib1g-dev libxml2-dev
+curl https://sh.rustup.rs -sSf | sh -s -- -y --default-toolchain=nightly
+git clone https://github.com/mrigankpawagi/caladan.git ~/caladan && cd ~/caladan
+git checkout study-final-sync && make submodules
+make -C ksched clean && make -C ksched && sudo ./scripts/setup_machine.sh nouintr   # Broadwell: no user interrupts
+ethtool -i $(ip -o -4 addr | awk '/10\.10\.1\./{print $2}') | grep firmware      # xl170 ConnectX-4 Lx: need >= 14.32
+lspci | grep -i mellanox                                                          # nic_pci for nodes.json
+```
+
+`setup_machine.sh` (ksched, sysctls) must be rerun after a reboot. run_all.sh checks the NIC firmware against the hardware profile (xl170: ≥ 14.32; a node with 14.18 cannot run DPDK and stops the run: swap it) and records it (c6525's ConnectX-5: recorded only).
+
+## Single steps (run.py)
+
+run_all.sh is a sequence of these; each takes `--hardware`, `--data`, `--pair`, and resumes like the whole.
+
+```
+./run.py --pair-info --session main --pair A --hardware xl170          # hostnames, NIC firmware (exit 4 if too old), CPU
+./run.py --calibrate-iters --session calibration-xl170 --pair A --hardware xl170
+./run.py --write-calibration calibration-xl170 --hardware xl170       # -> data/calibration-xl170.json
+./run.py cal-handler --session calibration-xl170 --pair A --hardware xl170
+./run.py class --smoke --session main/setup/test --pair A --hardware xl170   # prints "smoke: OK", else exit 2
+./run.py --priority 1,2 --session main --pair A --hardware xl170      # items in order; exit 3: work in error, 5: left to the other pair
+./run.py class --variant cores2,cores8 --session main --pair B --hardware xl170
+./run.py --pickbench --session main --pair A --hardware xl170
+./run.py --plan                                                       # DESIGN.md 10's items, windows and budget
+```
+
+`./run.py --plan` prints the priority order with the budget computed from the workload files: 210 workload-variant configurations, 58.2 pair-hours of runs, 74.8 with setup, pickbench and 15% contingency, against 86 reserved.
+
+| item | what | `--priority` runs | pair-hours |
+|---|---|---|---|
+| 1 | calibration (run_all.sh), class, mixed | class, mixed | 9.4 + calibration |
+| 2 | overload | class overload | 1.9 |
+| 3 | overhead on 2 cores, pickbench (run_all.sh, at the end) | overhead (knee, 2 cores) | 3.6 |
+| 4 | cores 2 and 8: `fifo`, `hinted` (P11) | class and mixed `cores2a`, `cores8a` | 2.2 |
+| 5 | skew | class skew | 4.7 |
+| 6 | deadlines, duration | deadlines, duration | 8.5 |
+| 7 | cores 2 and 8: the full set, `fifo` and `hinted` again (the copies are an A/A across pairs and days) | class and mixed `cores2`, `cores8` | 11.0 |
+| 8 | cores 6; overhead 4, 8, then 6 cores; duration-mislabeled; 3-class | class/mixed cores6, overhead cores4, cores8, cores6, duration-mislabeled, overhead 3class | 16.9 |
+
+- Two pairs write one session safely when both processes run from one checkout (run_all.sh does): every data-file write holds `data/<session>/<workload>/.lock`, `meta.json` is changed by read-modify-write under it, and a variant being run holds `.variant-<variant>.lock`. A pass therefore runs on one pair, unless it is interrupted and resumed on another; the tables name the pairs of each repeat and flag repeats that mixed pairs.
+- Overhead 3-class (`--variant 3class`) runs stage 2 around the 2-core `hinted` stage-1 F (the base variant's; or `--knee-f hinted=<F>`).
+- `runtime_sched_stats 1` (per-class pick and wait counters, overdue and promoted picks) is on for the fixed sweeps and overload levels only, never for searches or knees (its per-pick scan is overhead); each row says which (`sched_stats`).
+- `--dry-run` prints every remote command (against simulated nodes, writing nothing); `--fake` runs the whole flow on simulated nodes (`./run_all.sh ... --fake` too).
+- `--configs a,b`, `--repeats N`, `--phases search` narrow a run; `--no-extra` turns off the extra-repeat rule.
+- If the client cannot reach 1.2 × the expected knee on a core count (DESIGN.md 8.3 step 4), use the overhead variants `cores<N>-2us`.
+- Calibration by hand: `iters_per_us_manual` in the calibration file pins iterations per µs (`--write-calibration` keeps it and notes the measured value); it warns if a service time's handler time is > 10% off.
+
+## Analysis (analyze.py; make_figures.sh runs all of it)
+
+```
+./analyze.py main                         # data/main/ -> results/main/: tables, figures, scorecard, predictions
+./analyze.py --knee main                  # overhead knees only
+./analyze.py --pickbench FILE.csv --out DIR
+./analyze.py --predict --cal FILE         # DESIGN.md section 9's model numbers (lib/queueing.py)
+./analyze.py --simulate --cal FILE        # the simulation behind section 9's tail numbers (lib/sim.py)
+```
+
+`--data DIR` and `--out DIR` (`--plots DIR`) relocate input and output; `STUDY_STRICT=1` turns a skipped table or figure into an error. `--simulate` (lib/sim.py) is a deterministic discrete-event simulation: Poisson arrivals, a constant service time per kind, cores pooled (per core with stealing for the skewed variant), non-preemptive, the policies and options on the sort keys of `runtime/sched_policy.h` with absolute deadlines, a 32-slot ring per core with an arrival-order overflow list, and a constant 15-25 µs network path. It finds every configuration's SLO-load by the harness's bisection and pass rule over 3 seeds and both paths, and lists each number DESIGN.md section 9 cites against its own (about 2 minutes on 256 cores; `--sim-n 100000` for a quick run; `make_figures.sh --sim-n N` passes it on).
+
+Two nodes have no shared clock: of the per-request split, runqueue wait, handler time and client lag are exact, and the rest is `in + out` (latency − runqueue − handler); `in` and `out` alone mean nothing.
+
+## Settled constants
+
+Each is one constant in `lib/spec.py` or one line in a workload file: `CAP_RULE` (cap = SLO − own duration, every class, the largest over a class's kinds), `SERVED_RESP_FRAC`/`SERVED_UNANSWERED`/`CLIENT_LIMIT_FRAC` (99% / 0.1% / 97%), `RESTART_AFTER` (failed level only), `CONNS_PER_CORE` (32), `OPTION_KNOBS` (the +cap/+promote config lines: class 95/500/500, mixed 495/250/500, duration 0/500/0, overhead 500/500/500; X = 250, 500 on duration), mixed's batch hint (`low:550:50`), the skew shares (`workloads/class.json`: 40/20/20/20). Every configuration runs except those the runtime rejects (`fifo+cap`, `fifo+promote`, `edf+promote`, `+cap` with `+promote`): each policy with and without `+rx`, and on class (base, overload, skewed), mixed, duration and duration-mislabeled also `+cap` and `+promote` with `prio`, `prio_edf`, `hinted`, and `edf+cap`; the core-count variants run every policy with and without `+rx`. Configurations equal by construction are both run and compared as A/A pairs (`aa_pairs`, P15). `tests/test_spec.py` pins the matrix and the pairs.
+
+## Skew
+
+The IOKernel steers a packet to server kthread `flow_tbl[rss_hash % kthreads]` (`iokernel/rx.c`; the table is the identity when every kthread is active, as here), with the NIC's Toeplitz hash of the 5-tuple. The client's connections use fixed local ports, so each connection's server kthread is fixed for a node pair and core count. Before the first skew run, `run.py` runs a probe (fifo, light load) and reads each connection's server RX kthread from the replies (`ConnRx`, from the `CONFIG_SCHED_TRACE` stamps), stores the map in `meta.json`, and then gives each connection a rate weight (`loadgen --conn-weights`) so that kthread 0's connections carry 40% of requests and each other kthread's 20%. Every level records requests per RX kthread (`counters.csv`, `rx_k<i>`), which verifies the split.
+
+## Tests
+
+```
+python3 -m unittest discover -s tests      # from study/; tests/test_run_all.py runs run_all.sh and make_figures.sh on fake nodes
+```

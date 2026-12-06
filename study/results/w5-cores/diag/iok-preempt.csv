@@ -1,7 +1,0 @@
-run,level,preempt
-fifo__burst__r0,rps196700,54709
-fifo__burst__r1,rps196700,55460
-fifo__burst__r2,rps196700,54691
-fifo__burst__r3,rps196700,54483
-fifo__burst__r4,rps196700,54843
-fifo__burst__r5,rps196700,54613

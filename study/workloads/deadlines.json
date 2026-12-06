@@ -1,0 +1,73 @@
+{
+ "id": "deadlines",
+ "title": "Deadline within one class, equal work: tight (due 50 us) and loose (due 500 us)",
+ "server_kthreads": 4,
+ "kinds": [
+  {
+   "name": "tight",
+   "service_us": 10,
+   "weight": 0.2,
+   "hint": "high:50:10"
+  },
+  {
+   "name": "loose",
+   "service_us": 10,
+   "weight": 0.8,
+   "hint": "high:500:10"
+  }
+ ],
+ "favoured": [
+  "tight"
+ ],
+ "deferred": [
+  "loose"
+ ],
+ "configs": [
+  "fifo",
+  "prio",
+  "prio_edf",
+  "hinted",
+  "edf",
+  "fifo+rx",
+  "prio+rx",
+  "prio_edf+rx",
+  "hinted+rx",
+  "edf+rx",
+  "prio+cap",
+  "prio_edf+cap",
+  "hinted+cap",
+  "edf+cap"
+ ],
+ "phases": [
+  "search",
+  "sweep"
+ ],
+ "_configs": "the five policies, each with and without +rx, and +cap with prio, prio_edf, hinted, edf (DESIGN-NOTES item 5, approved: one class, so +promote means nothing; +cap 490/0/0 makes overdue threads oldest-first); configurations equal by construction run both, as A/A pairs",
+ "aa_groups": [
+  [
+   "fifo",
+   "prio",
+   "prio+cap"
+  ],
+  [
+   "prio_edf",
+   "hinted",
+   "edf"
+  ],
+  [
+   "fifo+rx",
+   "prio+rx"
+  ],
+  [
+   "prio_edf+rx",
+   "hinted+rx",
+   "edf+rx"
+  ],
+  [
+   "prio_edf+cap",
+   "hinted+cap",
+   "edf+cap"
+  ]
+ ],
+ "_aa": "A/A groups (DESIGN.md 5): configurations expected to behave the same on this workload; both run, every pair within a group compared (P15)"
+}

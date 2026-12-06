@@ -1,0 +1,25 @@
+{
+ "id": "cal-stock",
+ "title": "Calibration: stock's light-load p99 on overhead traffic (sets the knee bound)",
+ "server_kthreads": 2,
+ "kinds": [
+  {
+   "name": "tiny",
+   "service_us": 1,
+   "weight": 1,
+   "hint": "high:1000:1",
+   "slo": "knee"
+  }
+ ],
+ "configs": [
+  "stock"
+ ],
+ "aa_pairs": [],
+ "phases": [
+  "levels"
+ ],
+ "rps": [
+  100000
+ ],
+ "measure_s": 10
+}

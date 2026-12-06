@@ -1,8 +1,43 @@
-{"id": "cal-client",
- "title": "Calibration: can the client keep up at the highest offered rates",
- "server_kthreads": 4, "conns": 64,
- "kinds": [{"name": "short", "service_us": 5, "weight": 0.8, "hint": "high"},
-           {"name": "long", "service_us": 50, "weight": 0.2, "hint": "normal"}],
- "rho": [0.95],
- "variants": {"k4c4": {"server_kthreads": 4},
-              "k6c2": {"server_kthreads": 6, "client_kthreads": 2}}}
+{
+ "id": "cal-client",
+ "title": "Calibration: does the client reach the offered rate (headroom per client kthread count)",
+ "server_kthreads": 8,
+ "kinds": [
+  {
+   "name": "tiny",
+   "service_us": 1,
+   "weight": 1,
+   "hint": "high:1000:1",
+   "slo": "knee"
+  }
+ ],
+ "configs": [
+  "fifo"
+ ],
+ "aa_pairs": [],
+ "phases": [
+  "levels"
+ ],
+ "rps": [
+  1000000,
+  2000000,
+  3000000,
+  4000000,
+  5000000,
+  6000000
+ ],
+ "variants": {
+  "c2": {
+   "client_kthreads": 2
+  },
+  "c4": {
+   "client_kthreads": 4
+  },
+  "c6": {
+   "client_kthreads": 6
+  },
+  "c8": {
+   "client_kthreads": 8
+  }
+ }
+}

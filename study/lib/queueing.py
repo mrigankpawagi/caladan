@@ -1,4 +1,4 @@
-"""Textbook queueing predictions used by the v2 analysis (DESIGN-v2.md).
+"""Textbook queueing predictions (DESIGN.md section 9: prior knowledge).
 
 predictions() gives the predicted mean wait per policy and request kind, from
 the workload's kinds and the in-place handler times in calibration.json:
@@ -14,6 +14,8 @@ kinds (kinds that tie are served FIFO among themselves).
 """
 
 import math
+
+from .spec import hint_fields
 
 
 def erlang_c(k, a):
@@ -43,7 +45,7 @@ def predictions(spec, cal, rho, pooled=True):
     core as its own M/G/1 queue."""
     if rho is None or not rho:
         return {}
-    k = spec.get("rho_kthreads", spec["server_kthreads"])
+    k = spec["server_kthreads"]
     kinds = spec["kinds"]
     p, s, es, es2 = service_moments(spec, cal)
     cs2 = es2 / es ** 2 - 1
@@ -65,12 +67,11 @@ def predictions(spec, cal, rho, pooled=True):
         return res
 
     def field(x, i):
-        f = (x.get("hint") or "").split(":")
-        v = f[i] if len(f) > i else ""
-        return float(v) if v not in ("", "0") else math.inf
+        v = hint_fields(x)[i]
+        return float(v) if v else math.inf
 
     rank = {"high": 1, "normal": 2, "low": 3}
-    cls = lambda x: rank.get((x.get("hint") or "normal").split(":")[0], 2)
+    cls = lambda x: rank[hint_fields(x)[0]]
     return {"fifo": {x["name"]: wq for x in kinds},
             "prio": order_by(cls),
             "prio_edf": order_by(lambda x: (cls(x), field(x, 1))),

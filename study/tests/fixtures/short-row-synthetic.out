@@ -1,0 +1,3 @@
+Group, Distribution, Target, Actual, Dropped, Schedule Adherance, Min, Median, 90th, 99th, 99.9th, 99.99th, Max, ClientDeadlineMet, Start, StartTsc
+all, mix, 400000, 0, 1800000, 0, 1796080418
+CLIENT_EXIT=0
