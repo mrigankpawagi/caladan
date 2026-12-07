@@ -3,7 +3,7 @@
 #   ./make_figures.sh <session> [--data study/data] [--out study/results/<session>] [--sim-n N]
 # Reads <data>/<session>/ (run_all.sh's output, or the data release unpacked
 # into study/data/) and rewrites <out>: per-workload tables (T1, T2, T4) and
-# figures (F1-F3, F5, F6), scorecard (F4), scaling (F9), skew, knees (T3, F8),
+# figures (F1-F3, F5, F6), the report's figures (report/), scorecard (F4), scaling (F9), skew, knees (T3, F8),
 # pickbench (F7), predictions (T5), the model and simulation tables, and
 # index.md listing every file. Deterministic: rerunning gives identical files.
 set -euo pipefail
@@ -41,6 +41,7 @@ trap 'rm -rf "$tmp"' EXIT
 export STUDY_DATA="$data" MPLBACKEND=Agg PYTHONHASHSEED=0 SOURCE_DATE_EPOCH=0
 cd "$HERE"
 python3 analyze.py "$session" --data "$data" --out "$tmp" "${calarg[@]}"
+python3 report_figures.py "$session" --data "$data" --out "$tmp"
 python3 analyze.py --predict --out "$tmp" "${calarg[@]}" > /dev/null
 python3 analyze.py --simulate "${simn[@]}" --out "$tmp" "${calarg[@]}" > /dev/null
 {
