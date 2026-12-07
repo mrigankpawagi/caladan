@@ -1518,7 +1518,7 @@ def pickbench(path, name="pickbench"):
     legend(fig, axes)
     fig.suptitle("Pickbench (keys %s, overdue %s)" % (key_sel, od_sel), y=1.01, x=0.01, ha="left")
     savefig(fig, name)
-    lines = ["# Pickbench: median cycles per pick at depth 32", "", "Source: %s" % os.path.basename(path), "",
+    lines = ["# Pickbench: median cycles per pick at depth 32", "", "Source: pair %s's server" % os.path.basename(path).split("-")[0], "",
              "| config | case | classes | keys | overdue | median | p99 |", "|---|---|---|---|---|---|---|"]
     for r in sorted(rows, key=lambda r: (config_key(r["config"]), r["case"], r["classes"], r["keys"],
                                          r["overdue"], r["depth"])):

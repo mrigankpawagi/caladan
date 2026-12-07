@@ -1,6 +1,6 @@
 # Pickbench: median cycles per pick at depth 32
 
-Source: C-node0.hints-w3c.cis-7000-fa26-pg0.utah.cloudlab.us.csv
+Source: pair C's server
 
 | config | case | classes | keys | overdue | median | p99 |
 |---|---|---|---|---|---|---|

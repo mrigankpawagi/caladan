@@ -10,6 +10,7 @@ study/
   make_figures.sh     every figure and table from data/<session>/ into results/<session>/
   hardware/           per-hardware settings: xl170.json, c6525.json
   run.py              one step (a workload, calibration, pair info, pickbench); run_all.sh drives it
+  report_figures.py   the figures REPORT.md shows (results/<session>/report/)
   analyze.py          SLO-load, verdicts, A/A, tables, figures, predictions; --knee, --predict, --simulate, --pickbench
   lib/orchestrate.py  run_all.sh's steps
   lib/spec.py         workloads, configurations, the SLO and cap rules, the settled constants
