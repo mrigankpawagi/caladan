@@ -1,0 +1,25 @@
+{
+ "_note": "Per-hardware settings (run.py --hardware xl170; run_all.sh --hardware xl170). They override nodes.json: iokernel_args, the clock pinning command, the NIC firmware minimum, the core layout limits and the calibration file (under the data directory).",
+ "name": "xl170",
+ "node_type": "server and client: Intel Xeon E5-2640 v4, Mellanox ConnectX-4 Lx",
+ "cpu": "Intel Xeon E5-2640 v4 (Broadwell), 10 cores, 2.4 GHz; Ubuntu 22.04",
+ "cpu_match": "E5-2640 v4",
+ "cores": 10,
+ "core_layout": "IOKernel ias noht: core 0 control, core 1 dataplane, cores 2-9 kthreads (guaranteed, spinning)",
+ "iokernel_args": "ias noht",
+ "max_server_kthreads": 8,
+ "max_client_kthreads": 8,
+ "core_counts": [2, 4, 6, 8],
+ "setup_machine": "nouintr",
+ "clock": {
+  "method": "intel_no_turbo",
+  "cmd": "for c in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do echo performance | sudo tee $c > /dev/null; done; echo 1 | sudo tee /sys/devices/system/cpu/intel_pstate/no_turbo > /dev/null; true",
+  "expect_mhz": 2400
+ },
+ "nic": {
+  "model": "Mellanox ConnectX-4 Lx",
+  "firmware_min": "14.32",
+  "why": "firmware 14.18 fails DPDK: a node below the minimum is replaced, not used (DESIGN.md 8.5)"
+ },
+ "calibration": "calibration-xl170.json"
+}

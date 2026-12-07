@@ -1,0 +1,9 @@
+Group, Distribution, Target, Actual, Dropped, Schedule Adherance, Min, Median, 90th, 99th, 99.9th, 99.99th, Max, ClientDeadlineMet, Start, StartTsc, CPU Used (%)
+all, constant, 1415232, 1163181, 2272060, 99.84, 3209.0, 3607.0, inf, inf, inf, inf, 4349.0, -, 1796081751, 66079947762828956, 200.00%
+class:high, constant, 1163181, 1163181, -, -, 3209.0, 3580.0, 3697.0, 3846.0, 3973.0, 4194.0, 4349.0, -, 1796081751, 66079947762828956, -
+kind:tiny, constant, 1415232, 1163181, 2272060, -, 3209.0, 3607.0, inf, inf, inf, inf, 4349.0, -, 1796081751, 66079947762828956, -
+Means: all=3577.77 class:high=3577.77 kind:tiny=3577.77
+Segments: kind:tiny mean n=10485228 lag=-3.90 in=3269.25 rq=305.03 svc=1.06 out=3.50 stolen=0.0% pktstolen=0.0% | tail99 n=104855 lag=-3.88 in=3616.81 rq=286.03 svc=1.10 out=3.68 stolen=0.0% pktstolen=0.0% | tscerr mean=0.54 max=195.72
+RtStats: core_migrations=0 cycles_per_us=2394 deadline_miss_at_pick=0 drops=0 flow_steering_cycles=0 hinted_overflow=10603378 hinted_stolen=0 local_runs=11686968 local_wakes=11686573 mag_alloc=39 mag_free=0 parks=0 pick_calls=0 pick_cycles=0 pick_deadline=0 pick_high=0 pick_inversions=0 pick_low=0 pick_normal=0 pick_scanned=0 pick_softirq=0 pool_alloc=2416362 pool_free=2416552 preemptions=32829 program_cycles=47292135332 remote_runs=0 remote_wakes=0 reschedules=11686968 rq_overflow=10637174 rx_bytes=862233055 rx_hw_drop=0 rx_packets=11651799 rx_tcp_in_order=1 rx_tcp_out_of_order=0 rx_tcp_text_cycles=0 sched_active=1 sched_cycles=596112600 sched_policy=0 sched_stats=0 softirqs_local=967 softirqs_stolen=0 threads_stolen=0 tsc=23944125648 tx_bytes=862262977 tx_packets=11652191 txq_overflow=0 wait_cycles_high=0 wait_cycles_low=0 wait_cycles_normal=0 wait_cycles_softirq=0
+WARNING: Schedule adherance is low - the client may be saturating.
+CLIENT_EXIT=0

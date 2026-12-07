@@ -1,0 +1,77 @@
+{
+ "id": "duration-mislabeled",
+ "title": "duration with 10% of long requests claiming 5 us",
+ "server_kthreads": 4,
+ "kinds": [
+  {
+   "name": "short",
+   "service_us": 5,
+   "weight": 0.8,
+   "hint": "normal:0:5"
+  },
+  {
+   "name": "long",
+   "service_us": 50,
+   "weight": 0.18,
+   "hint": "normal:0:50"
+  },
+  {
+   "name": "liar",
+   "service_us": 50,
+   "weight": 0.02,
+   "hint": "normal:0:5"
+  }
+ ],
+ "favoured": [
+  "short"
+ ],
+ "deferred": [
+  "long",
+  "liar"
+ ],
+ "configs": [
+  "fifo",
+  "prio",
+  "prio_edf",
+  "hinted",
+  "edf",
+  "fifo+rx",
+  "prio+rx",
+  "prio_edf+rx",
+  "hinted+rx",
+  "edf+rx",
+  "prio+cap",
+  "prio_edf+cap",
+  "hinted+cap",
+  "edf+cap",
+  "prio+promote",
+  "prio_edf+promote",
+  "hinted+promote"
+ ],
+ "phases": [
+  "search",
+  "sweep"
+ ],
+ "_options": "+cap 0/500/0, +promote X = 500, as duration (DESIGN.md 6)",
+ "_configs": "every configuration runs (fifo, prio, prio_edf, hinted, edf, each also with +rx; +cap, +promote with prio, prio_edf, hinted; edf+cap); configurations equal by construction are run both and compared as A/A pairs",
+ "aa_groups": [
+  [
+   "fifo",
+   "prio",
+   "prio_edf",
+   "edf",
+   "prio+cap",
+   "prio_edf+cap",
+   "edf+cap",
+   "prio+promote",
+   "prio_edf+promote"
+  ],
+  [
+   "fifo+rx",
+   "prio+rx",
+   "prio_edf+rx",
+   "edf+rx"
+  ]
+ ],
+ "_aa": "A/A groups (DESIGN.md 5): configurations expected to behave the same on this workload; both run, every pair within a group compared (P15)"
+}

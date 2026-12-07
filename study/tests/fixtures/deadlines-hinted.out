@@ -1,0 +1,11 @@
+Group, Distribution, Target, Actual, Dropped, Schedule Adherance, Min, Median, 90th, 99th, 99.9th, 99.99th, Max, ClientDeadlineMet, Start, StartTsc, CPU Used (%)
+all, mix, 349602, 349602, 0, 99.86, 12.0, 25.0, 64.0, 146.0, 265.0, 378.0, 462.0, 98.66, 1796084561, 66086675747732076, 399.84%
+class:high, mix, 349602, 349602, -, -, 12.0, 25.0, 64.0, 146.0, 265.0, 378.0, 462.0, 98.66, 1796084561, 66086675747732076, -
+kind:loose, mix, 279643, 279643, 0, -, 12.0, 26.0, 70.0, 155.0, 277.0, 385.0, 462.0, 100.00, 1796084561, 66086675747732076, -
+kind:tight, mix, 69958, 69958, 0, -, 12.0, 21.0, 44.0, 64.0, 73.0, 212.0, 237.0, 93.31, 1796084561, 66086675747732076, -
+Means: all=33.91 class:high=33.91 kind:loose=36.13 kind:tight=25.05
+Segments: kind:loose mean n=1012092 lag=-4.18 in=11.24 rq=13.14 svc=10.10 out=2.16 stolen=16.0% pktstolen=22.7% | tail99 n=10122 lag=-4.17 in=28.17 rq=164.03 svc=11.54 out=2.46 stolen=18.2% pktstolen=0.4% | tscerr mean=0.01 max=178.23
+Segments: kind:tight mean n=253197 lag=-4.18 in=11.22 rq=2.08 svc=10.09 out=2.16 stolen=4.5% pktstolen=22.7% | tail99 n=2533 lag=-4.13 in=46.44 rq=10.22 svc=11.88 out=2.44 stolen=2.9% pktstolen=1.2% | tscerr mean=0.01 max=179.94
+RtStats: core_migrations=0 cycles_per_us=2394 deadline_miss_at_pick=0 drops=0 flow_steering_cycles=0 hinted_overflow=33 hinted_stolen=198149 local_runs=1839663 local_wakes=2031996 mag_alloc=1 mag_free=0 parks=0 pick_calls=0 pick_cycles=0 pick_deadline=0 pick_high=0 pick_inversions=0 pick_low=0 pick_normal=0 pick_scanned=0 pick_softirq=0 pool_alloc=7434 pool_free=7442 preemptions=82 program_cycles=36210167132 remote_runs=748688 remote_wakes=556331 reschedules=2588351 rq_overflow=33 rx_bytes=103987129 rx_hw_drop=0 rx_packets=1405232 rx_tcp_in_order=1 rx_tcp_out_of_order=0 rx_tcp_text_cycles=0 sched_active=1 sched_cycles=2072399736 sched_policy=3 sched_stats=0 softirqs_local=824848 softirqs_stolen=357449 threads_stolen=198299 tsc=9574419988 tx_bytes=103990121 tx_packets=1405260 txq_overflow=0 wait_cycles_high=0 wait_cycles_low=0 wait_cycles_normal=0 wait_cycles_softirq=0
+WARNING: Schedule adherance is low - the client may be saturating.
+CLIENT_EXIT=0
