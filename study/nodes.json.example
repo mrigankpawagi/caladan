@@ -12,24 +12,24 @@
  "pairs": {
   "A": {
    "server": {
-    "ssh": "user@<server>.cloudlab.us",
+    "ssh": "user@<server-host>",
     "ip": "10.10.1.1",
     "nic_pci": "0000:41:00.0"
    },
    "client": {
-    "ssh": "user@<client>.cloudlab.us",
+    "ssh": "user@<client-host>",
     "ip": "10.10.1.2",
     "nic_pci": "0000:41:00.0"
    }
   },
   "B": {
    "server": {
-    "ssh": "user@<server-b>.cloudlab.us",
+    "ssh": "user@<server-b-host>",
     "ip": "10.10.1.1",
     "nic_pci": "0000:41:00.0"
    },
    "client": {
-    "ssh": "user@<client-b>.cloudlab.us",
+    "ssh": "user@<client-b-host>",
     "ip": "10.10.1.2",
     "nic_pci": "0000:41:00.0"
    }

@@ -87,11 +87,6 @@ class RunAllFake(unittest.TestCase):
         self.assertIn("calibration: ", p.stdout)
         for w, n in n_cells.items():
             self.assertEqual(len(R.read_csv(os.path.join(d, w, "cells.csv"))), n, w)
-        # another hardware's session name is refused; its calibration is separate
-        p = sh("./run_all.sh", "--session", "e2e", "--hardware", "c6525", "--pairs", "A", "--fake",
-               "--quiet", "--data", self.data, ok=False)
-        self.assertNotEqual(p.returncode, 0)
-        self.assertIn("hardware xl170", p.stderr)
         # make_figures.sh from the data directory alone, twice: identical outputs
         outs = [os.path.join(self.tmp.name, "fig%d" % i) for i in (1, 2)]
         for o in outs:

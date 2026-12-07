@@ -11,7 +11,7 @@
   ./run.py class --fake --session t                 # the whole flow on simulated nodes
   ./run.py --calibrate-iters --session cal          # loadgen --calibrate on the server
   ./run.py --write-calibration cal                  # data/calibration-<hw>.json from data/cal/cal-*
-  ./run.py --plan                                   # DESIGN.md 10's priority items and windows
+  ./run.py --plan                                   # DESIGN.md 10's run order and budget
   ./run.py --priority 4,5,6 --session main --pair B # those items' variants in order (resumable)
   ./run.py --pair-info --session main --pair A      # hostnames, NIC firmware (checked), CPU
   ./run.py --pickbench --session main --pair A      # pickbench on the pair's server
@@ -1021,8 +1021,7 @@ def write_calibration(session, out_root, path=None):
 
 # ---- main -----------------------------------------------------------------
 
-# DESIGN.md 10: the priority order, each item complete on its own, and the
-# windows it is planned for. Calibration (item 1's first part) has its own
+# DESIGN.md 10: the run order, each item complete on its own. Calibration (item 1's first part) has its own
 # commands (README.md); pickbench (item 3) runs on the server by hand.
 PRIORITY = {
     1: [("class", "base"), ("mixed", "base")],
@@ -1045,27 +1044,11 @@ PRIORITY_TITLES = {
     7: "cores 2 and 8: the full set, fifo and hinted again",
     8: "cores 6; overhead on 4, 8, then 6 cores; duration-mislabeled; overhead 3-class",
 }
-WINDOWS = [
-    ("window 1", "Dec 1 22:00 - Dec 2 04:00 UTC", {
-        "A": "calibration and smoke (README.md); then ./run.py class (passes 1-2; pass 3 "
-             "resumes in window 2)"}),
-    ("window 2", "Dec 2 06:00 - 16:00 UTC", {
-        "A": "cal-handler and smoke if the pair is new; --priority 1,2 (class pass 3, mixed, "
-             "overload)",
-        "B": "cal-handler and smoke; --priority 3,4,5 (overhead 2 cores, cores 2 and 8 fifo "
-             "and hinted, skew); pickbench on its server"}),
-    ("window 3", "Dec 3 08:00 - Dec 4 14:00 UTC", {
-        "A": "cal-handler and smoke if new; --priority 1,2,3,4,5,6,7,8 (what is left, in order)",
-        "B": "the same command: each takes the next unfinished variant the other does not hold; "
-             "then extra repeats and reruns"}),
-]
-
-
 # DESIGN.md 10's unit costs, in pair-hours
 COST_CONFIG_3REPEATS = 0.275      # one configuration's 3 searches and 3 sweeps
 COST_LEVEL_S = 34.0               # one fresh-server level (overload, knee)
-COST_FIXED = [("setup, builds, calibration (window 1)", 2.5),
-              ("setup of later pairs (2 per window, 0.5-1 h each)", 4.0),
+COST_FIXED = [("setup, builds, calibration", 2.5),
+              ("setup of further pairs (0.5-1 h each)", 4.0),
               ("pickbench", 0.3)]
 CONTINGENCY = 0.15
 
@@ -1113,13 +1096,7 @@ def plan_text():
                % (ncfg, runs))
     for name, h in COST_FIXED:
         out.append("  + %s: %.1f" % (name, h))
-    out.append("  total with %.0f%% contingency: %.1f pair-hours (windows: 6 + 2 x 10 + 2 x 30 = "
-               "86 pair-hours)" % (100 * CONTINGENCY, total))
-    out.append("Windows:")
-    for name, when, pairs in WINDOWS:
-        out.append("  %s, %s" % (name, when))
-        for p, what in sorted(pairs.items()):
-            out.append("    pair %s: %s" % (p, what))
+    out.append("  total with %.0f%% contingency: %.1f pair-hours" % (100 * CONTINGENCY, total))
     return "\n".join(out)
 
 
@@ -1295,7 +1272,7 @@ def main():
     ap.add_argument("--fake-tap", action="store_true", help=argparse.SUPPRESS)
     ap.add_argument("--fake-firmware", default="14.32.1020", help=argparse.SUPPRESS)
     ap.add_argument("--nodes", default=os.path.join(HERE, "nodes.json"))
-    ap.add_argument("--hardware", help="hardware profile: hardware/<NAME>.json (xl170, c6525); "
+    ap.add_argument("--hardware", help="hardware profile: hardware/<NAME>.json (xl170); "
                     "required on real nodes")
     ap.add_argument("--data", default=os.environ.get("STUDY_DATA") or os.path.join(HERE, "data"),
                     help="the data directory (default study/data; gitignored)")
