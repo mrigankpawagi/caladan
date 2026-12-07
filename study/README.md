@@ -8,7 +8,7 @@ Two entry points: **`run_all.sh`** runs every experiment of a session and writes
 study/
   run_all.sh          the whole study for a session: calibration, pair checks and smoke, DESIGN.md 10's items, pickbench
   make_figures.sh     every figure and table from data/<session>/ into results/<session>/
-  hardware/           per-hardware settings: xl170.json, c6525.json
+  hardware/           per-hardware settings (xl170.json: the machines the study ran on)
   run.py              one step (a workload, calibration, pair info, pickbench); run_all.sh drives it
   report_figures.py   the figures REPORT.md shows (results/<session>/report/)
   analyze.py          SLO-load, verdicts, A/A, tables, figures, predictions; --knee, --predict, --simulate, --pickbench
@@ -30,7 +30,7 @@ study/
 
 ## Reproduce
 
-**(a) Nodes.** Get one or two node pairs (server + client each) of one hardware type: CloudLab `xl170` (hardware profile `xl170`) or `c6525-25g` (profile `c6525`). Set each node up (below), then copy `nodes.json.example` to `nodes.json` and fill in one entry per pair under `"pairs"` (`A`, `B`): each pair's `server` and `client` with `ssh` (user@host), `ip` (experiment LAN) and `nic_pci` (`lspci | grep -i mellanox`); shared keys (`repo`, `repo_stock`, `netmask`, `gateway`, `port`) at the top level. IOKernel arguments and clock pinning come from the hardware profile, not from nodes.json. The code under test is `HEAD` of this checkout: commit and push first (run.py refuses uncommitted code or an unpushed `HEAD`, and builds `HEAD` on the nodes itself).
+**(a) Nodes.** Get one or two node pairs (server + client each) of one hardware type; the study's machines match hardware profile `xl170` (Intel Xeon E5-2640 v4, Mellanox ConnectX-4 Lx). Set each node up (below), then copy `nodes.json.example` to `nodes.json` and fill in one entry per pair under `"pairs"` (`A`, `B`): each pair's `server` and `client` with `ssh` (user@host), `ip` (experiment LAN) and `nic_pci` (`lspci | grep -i mellanox`); shared keys (`repo`, `repo_stock`, `netmask`, `gateway`, `port`) at the top level. IOKernel arguments and clock pinning come from the hardware profile, not from nodes.json. The code under test is `HEAD` of this checkout: commit and push first (run.py refuses uncommitted code or an unpushed `HEAD`, and builds `HEAD` on the nodes itself).
 
 **(b) Run everything** (from `study/`, in tmux; one command per session):
 
@@ -38,7 +38,7 @@ study/
 ./run_all.sh --session main --hardware xl170 --pairs A,B
 ```
 
-It runs, in order: a check of each pair (hostnames; NIC firmware against the profile's minimum: below it, stop); the hardware's calibration on the first pair if `data/calibration-<hardware>.json` is missing or incomplete (iterations per µs, `cal-handler`: defines ρ, `cal-stock`: the knee bound, `cal-client`: chooses `client_kthreads`; another hardware's calibration is never touched; if the 10 and 50 µs services' handler times are > 25% off the named times, it stops and prints the `iters_per_us_manual` to set); per new node pair (by hostnames) or new code, a handler-time check against the calibration (> 2% reported, DESIGN.md 8.5) and the smoke checks (class, mixed, overhead, deadlines, duration, class skew; a failure stops everything, naming the pair, workload and log); DESIGN.md 10's priority items 1-8 in order, one process per pair, each variant on one pair (variant locks), in rounds until nothing is left in error; then pickbench on each pair's server. Interrupted (window end, ssh drop, Ctrl-C)? **Rerun the same command**: finished calibration, setup and cells are skipped; an interrupted cell restarts as a new attempt. Next window with new nodes: update `nodes.json` (same pair names) and rerun; the new pairs get their check and smoke automatically. `--items 1,2` narrows the items; `--pairs A` runs on one pair; `--data DIR` moves the data; arguments after `--` go to every plan step (e.g. `-- --repeats 1`). Logs: `data/<session>/logs/<pair>-<step>.log`. Exit status: 0 complete, 1 stopped (message says why), 3 work left in error (rerun), 130 interrupted.
+It runs, in order: a check of each pair (hostnames; NIC firmware against the profile's minimum: below it, stop); the hardware's calibration on the first pair if `data/calibration-<hardware>.json` is missing or incomplete (iterations per µs, `cal-handler`: defines ρ, `cal-stock`: the knee bound, `cal-client`: chooses `client_kthreads`; another hardware's calibration is never touched; if the 10 and 50 µs services' handler times are > 25% off the named times, it stops and prints the `iters_per_us_manual` to set); per new node pair (by hostnames) or new code, a handler-time check against the calibration (> 2% reported, DESIGN.md 8.5) and the smoke checks (class, mixed, overhead, deadlines, duration, class skew; a failure stops everything, naming the pair, workload and log); DESIGN.md 10's priority items 1-8 in order, one process per pair, each variant on one pair (variant locks), in rounds until nothing is left in error; then pickbench on each pair's server. Interrupted (nodes taken away, ssh drop, Ctrl-C)? **Rerun the same command**: finished calibration, setup and cells are skipped; an interrupted cell restarts as a new attempt. New nodes: update `nodes.json` (same pair names) and rerun; the new pairs get their check and smoke automatically. `--items 1,2` narrows the items; `--pairs A` runs on one pair; `--data DIR` moves the data; arguments after `--` go to every plan step (e.g. `-- --repeats 1`). Logs: `data/<session>/logs/<pair>-<step>.log`. Exit status: 0 complete, 1 stopped (message says why), 3 work left in error (rerun), 130 interrupted.
 
 **(c) Figures and tables:**
 
@@ -71,11 +71,10 @@ Every row of the CSVs and every `cells.csv` row records `hardware`, `pair`, `ser
 | profile | nodes | IOKernel | server kthreads | clock | NIC firmware |
 |---|---|---|---|---|---|
 | `xl170` | Intel Xeon E5-2640 v4, 10 cores | `ias noht` | ≤ 8 (2/4/6/8) | performance governor, `intel_pstate/no_turbo` 1 (2.4 GHz) | ConnectX-4 Lx ≥ 14.32 |
-| `c6525` | AMD EPYC 7302P, 16 cores (c6525-25g) | `ias nobw noht` | ≤ 8 (2/4/6/8, as the design; cores 10-15 idle) | performance governor, `cpufreq/boost` 0 | ConnectX-5: recorded |
 
 Each profile also names its calibration file. A session is one hardware (`session.json`); use another session name for another hardware.
 
-### A fresh node pair (CloudLab xl170 or c6525-25g, Ubuntu 22.04)
+### A fresh node pair (Ubuntu 22.04)
 
 On both nodes of the pair (once per pair; run.py then builds the tested commit itself):
 
@@ -92,7 +91,7 @@ ethtool -i $(ip -o -4 addr | awk '/10\.10\.1\./{print $2}') | grep firmware     
 lspci | grep -i mellanox                                                          # nic_pci for nodes.json
 ```
 
-`setup_machine.sh` (ksched, sysctls) must be rerun after a reboot. run_all.sh checks the NIC firmware against the hardware profile (xl170: ≥ 14.32; a node with 14.18 cannot run DPDK and stops the run: swap it) and records it (c6525's ConnectX-5: recorded only).
+`setup_machine.sh` (ksched, sysctls) must be rerun after a reboot. run_all.sh checks the NIC firmware against the hardware profile (xl170: ≥ 14.32; a node with 14.18 cannot run DPDK and stops the run: swap it) and records it.
 
 ## Single steps (run.py)
 
@@ -107,10 +106,10 @@ run_all.sh is a sequence of these; each takes `--hardware`, `--data`, `--pair`, 
 ./run.py --priority 1,2 --session main --pair A --hardware xl170      # items in order; exit 3: work in error, 5: left to the other pair
 ./run.py class --variant cores2,cores8 --session main --pair B --hardware xl170
 ./run.py --pickbench --session main --pair A --hardware xl170
-./run.py --plan                                                       # DESIGN.md 10's items, windows and budget
+./run.py --plan                                                       # DESIGN.md 10's run order and budget
 ```
 
-`./run.py --plan` prints the priority order with the budget computed from the workload files: 210 workload-variant configurations, 58.2 pair-hours of runs, 74.8 with setup, pickbench and 15% contingency, against 86 reserved.
+`./run.py --plan` prints the priority order with the budget computed from the workload files: 210 workload-variant configurations, 58.2 pair-hours of runs, 74.8 with setup, pickbench and 15% contingency.
 
 | item | what | `--priority` runs | pair-hours |
 |---|---|---|---|

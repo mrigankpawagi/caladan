@@ -1,7 +1,7 @@
 {
  "_note": "Per-hardware settings (run.py --hardware xl170; run_all.sh --hardware xl170). They override nodes.json: iokernel_args, the clock pinning command, the NIC firmware minimum, the core layout limits and the calibration file (under the data directory).",
  "name": "xl170",
- "node_type": "CloudLab xl170",
+ "node_type": "server and client: Intel Xeon E5-2640 v4, Mellanox ConnectX-4 Lx",
  "cpu": "Intel Xeon E5-2640 v4 (Broadwell), 10 cores, 2.4 GHz; Ubuntu 22.04",
  "cpu_match": "E5-2640 v4",
  "cores": 10,

@@ -374,7 +374,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="run_all.sh", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--session", required=True)
-    ap.add_argument("--hardware", required=True, help="hardware/<NAME>.json: xl170, c6525")
+    ap.add_argument("--hardware", required=True, help="hardware/<NAME>.json: xl170")
     ap.add_argument("--pairs", required=True, help="A or A,B: entries of nodes.json's \"pairs\"")
     ap.add_argument("--data", default=os.environ.get("STUDY_DATA") or os.path.join(STUDY, "data"))
     ap.add_argument("--nodes", default=os.path.join(STUDY, "nodes.json"))

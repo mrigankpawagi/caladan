@@ -1,6 +1,6 @@
 # Scheduling hints in Caladan: study design
 
-**Pre-registered 2026-12-01**, before the first measured run (the git timestamp of the commit that adds this file is the record). Any later change is a dated note at the end; nothing above it is edited after the first run. Earlier exploratory rounds are in git history (tag `hint-study-data-v2`); they inform the predictions.
+**Pre-registered 2026-12-01**, before the first measured run: the text as registered is at tag `study-preregistered`. This copy drops only the testbed booking details (dates and schedule); the workloads, configurations, rules and predictions are unchanged. Earlier exploratory rounds are in git history (tag `hint-study-data-v2`); they inform the predictions.
 
 ## 1. Purpose and questions
 
@@ -39,13 +39,12 @@ Caladan runs each core's ready threads in arrival order. An application can atta
 
 | item | value |
 |---|---|
-| nodes | CloudLab xl170 only: Intel Xeon E5-2640 v4, 10 cores; ConnectX-4 Lx, firmware ≥ 14.32 (14.18 fails DPDK). A pair = server + client. |
-| windows (UTC) | Dec 1 22:00 – Dec 2 04:00, 1 pair; Dec 2 06:00–16:00, 2 pairs; Dec 3 08:00 – Dec 4 14:00, 2 pairs. Sessions resume across windows and pairs. |
+| machines | Intel Xeon E5-2640 v4, 10 cores; Mellanox ConnectX-4 Lx, firmware ≥ 14.32 (14.18 fails DPDK). A pair = server + client; a session may use several identical pairs. |
 | cores | IOKernel `ias noht`; core 0 control, core 1 dataplane, cores 2–9 kthreads (guaranteed, spinning): ≤ 8 server kthreads |
 | client | loadgen `runtime-client`, UDP, Poisson, up to 8 kthreads (set by calibration); 32 connections per server core |
 | code | `main` 0c9217a (merged PRs #2, #4, #8, #9 `+cap`/`+promote`, #10 loadgen per-connection weights and per-kind wait/count output) + `study/` at the commit that adds this file |
 | builds | hints: `CONFIG_THREAD_HINTS=y CONFIG_SCHED_TRACE=y`; `stock`: `CONFIG_THREAD_HINTS=n`, trace on. Clock 2.4 GHz, no turbo, recorded per run. |
-| calibration | window 1: handler time per service time (defines ρ); client headroom per kthread count; `stock`'s light-load p99 on *overhead* (knee bound) |
+| calibration | first, on one pair: handler time per service time (defines ρ); client headroom per kthread count; `stock`'s light-load p99 on *overhead* (knee bound) |
 | trace | server stamps per request: runqueue wait and handler time exact; rest = latency − server time |
 
 ## 4. (A) Workloads
@@ -195,8 +194,8 @@ Cycles per pick, every policy and option, clock pinned: depth 2–32, warm and c
 - **Knee stage 1:** a 40 k req/s grid of 10 levels, from 6 steps below to 3 above expected per-core capacity × cores (per-workload parameter: 650 k/core at 1 µs, 360 k at 2 µs); extended by 10 levels if none or the lowest fails.
 - **Client-limited:** if the client sent < 97% of the target, the server restarts and the level is rerun once; if short again, the search reports "≥ lo (client-limited)".
 - **Noise-limited:** if an A/A pair is called different, verdicts **of the same metric** whose ratios lie within its range are marked noise-limited (SLO-load pair → SLO-load verdicts; p99 pair at a level → p99 verdicts at that level).
-- **New node pairs:** before a pair's first workload, check both NICs' firmware (≥ 14.32; a node below is replaced, not used) and rerun `cal-handler` (≈ 5 min). ρ keeps window 1's calibration throughout; any handler-time difference > 2% is reported.
-- **Settled at pre-registration:** `+promote` X on *duration* is 500 µs (a NORMAL thread reaches HIGH at its cap); a search restarts the server only after a level that did not pass; the knee bound is 10 × `stock`'s light-load p99; connections = 32 × server cores; served = responses ≥ 99% of sends and unanswered ≤ 0.1%; cores 2 and 8 run `fifo` and `hinted` twice (window 2 and window 3) so every paired verdict stays within one pass, the copies doubling as an A/A test across pairs.
+- **New node pairs:** before a pair's first workload, check both NICs' firmware (≥ 14.32; a node below is replaced, not used) and rerun `cal-handler` (≈ 5 min). ρ keeps the first calibration throughout; any handler-time difference > 2% is reported.
+- **Settled at pre-registration:** `+promote` X on *duration* is 500 µs (a NORMAL thread reaches HIGH at its cap); a search restarts the server only after a level that did not pass; the knee bound is 10 × `stock`'s light-load p99; connections = 32 × server cores; served = responses ≥ 99% of sends and unanswered ≤ 0.1%; cores 2 and 8 run `fifo` and `hinted` twice (in separate passes) so every paired verdict stays within one pass, the copies doubling as an A/A test across pairs.
 
 ## 9. Pre-registered predictions
 
@@ -226,53 +225,24 @@ Prior knowledge: `lib/queueing.py` (mean waits: pooled M/G/k, per-core M/G/1, Co
 - **Failures:** collapses are failures and are listed. A harness failure (build, ssh, crash) reruns the cell and is recorded. Nothing is excluded after the fact.
 - **Pairs:** a pass runs on one pair, so paired verdicts never mix pairs; cross-variant comparisons (cores, skew) may, and the report says so.
 
-**Budget, in pair-hours.** One configuration × 3 repeats (search ≈ 3 min + sweep ≈ 2.5 min) ≈ 0.275 h, so a pass of the full set (17) ≈ 1.6 h; a knee or overload level ≈ 34 s.
+**Run order** (each item complete on its own; `run.py --plan` prints it):
 
-| item | configurations | pair-hours |
-|---|---|---|
-| setup, builds, calibration (window 1) | | 2.5 |
-| setup of later pairs (2 per window, 0.5–1 h each) | | 4.0 |
-| class | full set | 17 → 4.7 |
-| mixed | full set | 17 → 4.7 |
-| class, overload | full set × 4 levels × 3 | 1.9 |
-| class, skewed | full set | 17 → 4.7 |
-| deadlines | the five policies, with and without `+rx`, plus four `+cap` (HIGH cap 490 µs) | 14 → 3.85 |
-| duration | full set | 17 → 4.7 |
-| duration-mislabeled | full set | 17 → 4.7 |
-| cores 2, 6, 8 | *class* and *mixed*: the five policies with and without `+rx`, per core count (60); on 2 and 8, `fifo` and `hinted` a second time (8) | 68 → 18.7 |
-| overhead, 2 cores | stock, fifo, fifo (A/A), prio, hinted, hinted+cap, hinted+promote; 55 levels each | 3.6 |
-| overhead, 4, 6, 8 cores | stock, fifo, prio, hinted, hinted+cap, hinted+promote; 37 levels each | 6.3 |
-| overhead, 3-class; pickbench | hinted (stage 2) | 0.7 |
-| contingency (≈ 15%) | | 9.6 |
-| **total** | | **≈ 75** (reserved: 86; `run.py --plan` computes 74.8) |
-
-The total fits the reservation, with ≈ 13 pair-hours to spare beyond the contingency.
-
-**Priority order** (each item complete on its own). Windows 1–2: 26 pair-hours, 24 after setting up window 2's pairs, for items 1–4 (≈ 19.9); the ≈ 4 left starts item 5 and absorbs overruns. Window 1 holds 5.6 of 6; window 2, pair A 9.2 and pair B 7.1 of 10 each, setup included. Window 3: 60 pair-hours, 58 after setup, for items 5–8 (≈ 40), the contingency, extra repeats and reruns.
-
-Cores 2 and 8 are split: item 4 answers P11 (`fifo` against `hinted`) in window 2; item 7 runs the other configurations later, with `fifo` and `hinted` again in the same passes, so every paired verdict stays within one pass. The two copies are compared as an A/A across pairs and days.
-
-| # | item | pair-hours | planned |
-|---|---|---|---|
-| 1 | calibration, *class*, *mixed* | 11.9 | window 1: calibration, then *class* passes 1–2; window 2, pair A: *class* pass 3, *mixed* |
-| 2 | overload | 1.9 | window 2, pair A (pair B if A runs late) |
-| 3 | overhead on 2 cores, pickbench | 3.9 | window 2, pair B |
-| 4 | cores 2 and 8: `fifo`, `hinted` on *class* and *mixed* | 2.2 | window 2, pair B |
-| 5 | skew | 4.7 | rest of window 2, pair B, then window 3 |
-| 6 | *deadlines*, *duration* | 7.4 | window 3 |
-| 7 | cores 2 and 8: the other 8 configurations per workload, with `fifo` and `hinted` again | 11.0 | window 3 |
-| 8 | cores 6; overhead on 4, 8, then 6 cores (if 6 is dropped, the knee covers 2, 4, 8); *duration-mislabeled*; 3-class | 16.9 | window 3 |
+| # | item |
+|---|---|
+| 1 | calibration, *class*, *mixed* |
+| 2 | overload |
+| 3 | overhead on 2 cores, pickbench |
+| 4 | cores 2 and 8: `fifo`, `hinted` on *class* and *mixed* |
+| 5 | skew |
+| 6 | *deadlines*, *duration* |
+| 7 | cores 2 and 8: the other 8 configurations per workload, with `fifo` and `hinted` again in the same passes (every paired verdict stays within one pass; the two copies are an A/A test across passes) |
+| 8 | cores 6; overhead on 4, 8, then 6 cores; *duration-mislabeled*; 3-class |
 
 ## 11. Limitations and future work
 
-- **Synthetic workloads:** CPU-only handlers, constant service times, exact hints (except *duration-mislabeled*); UDP only; one hardware type (xl170), with node pairs changing between windows.
+- **Synthetic workloads:** CPU-only handlers, constant service times, exact hints (except *duration-mislabeled*); UDP only; one hardware type.
 - **Non-preemptive throughout.** *Future work:* whether preemption removes the floor a running long request sets for short ones, and at what cost.
 - **Per-kthread ordering:** stealing is class-blind; policies see neither the overflow list nor other kthreads' queues; the options see only runqueue time.
 - **Measurement:** only the server-side split is exact; ρ omits packet processing, so saturation comes before ρ = 1; overload depends on buffer sizes (pre-thread drops are class-blind; the overflow list is unbounded).
 - **Not studied:** burstable cores and IOKernel core allocation (earlier attempts collapsed at random).
 - **Not blind:** predictions draw on earlier rounds and a simulation, and *mixed*'s deadlines were chosen knowing them.
-
-## Dated notes (after pre-registration)
-
-- **2026-12-01, 19:00 UTC, before any measured run:** xl170s are not free until window 1, so an **additional session** runs the same protocol, unchanged, on CloudLab **c6525-25g** (AMD EPYC 7302P, 16 cores; Mellanox ConnectX-5 25 Gb), two pairs, starting now. It has its own session name and its own calibration (ρ defined from c6525 handler times), and it is reported as a **replication on different hardware**. The pre-registered predictions (§9) are judged on the xl170 sessions as planned. Where the two disagree, both are reported. The IOKernel runs without Intel bandwidth counters on AMD (`nobw`).
-- **2026-12-01, 19:10 UTC:** the c6525-25g session above **did not run**: every request (4 or 2 nodes, 16 h down to 3 h) failed with "resource reservation violation" (the nodes are reserved for other projects). No data was taken on c6525. The study runs on xl170 as pre-registered.
