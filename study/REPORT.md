@@ -148,8 +148,8 @@ Cycles per scheduling decision:
   - Deadline: *deadlines*, 0.71 → 0.78.
   - Duration: *duration*, 0.70 → 0.89.
   - A policy that doesn't read the deciding hint ties `fifo`.
-- **`hinted` reads all three hints, so it is the best policy or tied with it everywhere.**
-- **`edf` on *mixed*** runs bulk (NORMAL, due at 300 µs) before loose (HIGH, due at 500 µs) and reaches 0.88 against 0.84, which is within the 5% that counts as a tie.
+- **`hinted` reads all three hints, so on 4 cores it is the best policy or tied with it on every workload.**
+- **The exception is `edf` on *mixed*.** It runs bulk (NORMAL, due at 300 µs) before loose (HIGH, due at 500 µs). On 4 cores it reaches 0.88 against 0.84, within the 5% that counts as a tie, but it leads `hinted` at every core count, and clearly on 2 cores (0.83 against 0.75, §4). Always putting priority before deadline is wrong when a lower-priority request's deadline is the one that binds.
 
 **Who gains and who pays (§2).**
 - **The favoured request types gain, and the deferred ones pay within their SLOs.**
@@ -169,13 +169,13 @@ Cycles per scheduling decision:
 - **Past saturation (1.1–1.3 × capacity), every policy answers 88%, 81% and 75% of every priority level,** within 1 point of `fifo`. Each core sorts only its 32-slot queue; the backlog waits in an arrival-order overflow list, and packets are dropped before they become requests. No ordering protects HIGH there; admission control would have to.
 
 **Scaling (§4).**
-- **More cores make arrival order better,** so the gain from hints shrinks: 1.46× on 2 cores to 1.11× on 8 (*class*).
+- **More cores make arrival order better,** so the gain from hints shrinks: 1.44× on 2 cores to 1.14× on 8 (*class*).
 - **Stealing ignores priority, yet mostly moves deferred work:** under `hinted`, LOW is stolen 4–9× as often as HIGH (30% against 8% on 8 cores).
 - **Uneven load costs nothing:** every policy ties its balanced SLO-load, as stealing rises from 15.5% to 19.8% of requests.
 
 **Cost (§6).**
 - **Compiling hints in costs 1–6% of peak throughput.**
-- **Sorting by them (`hinted`) costs another 2–3%** on 2–6 cores, and is within noise on 8.
+- **Sorting by them (`hinted`) costs another 2–3%** on 2–6 cores, where the bootstrap intervals don't overlap. On 8 cores the order reverses (`hinted` 1% above `fifo`), so read it as 0–3%; the intervals cover noise within one run only.
 - **The options cost 1–2% (`+cap`) and 3–6% (`+promote`) more.**
 - **Per decision,** `hinted` takes 70 cycles against `fifo`'s 30 (about 17 ns more) in real runs. A full 32-request queue costs up to 412 cycles, and up to 764 with the options.
 
@@ -186,14 +186,14 @@ Cycles per scheduling decision:
 | Which workloads? | One per hint (*class*, *deadlines*, *duration*), one with wrong hints, one where hints disagree (*mixed*), plus core counts, uneven load, overload and a cost workload. |
 | Latency by request type | §2: favoured types gain 2–4× in p99, deferred types pay within their SLOs. |
 | Impact and overhead of several priority levels | §1–2 for impact. §6 for overhead: 2–3% of peak throughput, and 5% more with three levels in one queue. |
-| Does it scale? | The gain shrinks with cores (1.46× → 1.11×); uneven load is absorbed by stealing (§4). |
+| Does it scale? | The gain shrinks with cores (1.44× → 1.14×); uneven load is absorbed by stealing (§4). |
 | How is time divided? | By work, not by priority: each level's CPU share equals its offered work below saturation (§5). |
 | Is starvation a concern? | Not below saturation. The options trade HIGH's tail for LOW's but don't raise SLO-load (§3). |
 | Is preemption needed? | Not studied. Every request here runs ≤ 50 µs, under Caladan's 100 µs preemption quantum. |
 
 ## Recommendation
 
-1. **Use `hinted`:** best or tied on every workload, no tuning, about 2–3% of peak throughput. If an application sets only priorities, `prio` is equivalent.
+1. **Use `hinted`:** best or tied on every workload on 4 cores (except `edf` on *mixed* with fewer cores), no tuning, about 0–3% of peak throughput. If an application sets only priorities, `prio` is equivalent.
 2. **Add `+cap` or `+promote` only if low-priority latency matters more than the HIGH tail.**
 3. **For overload, use admission control;** no ordering helps.
 
