@@ -22,7 +22,6 @@ Design and predictions: [DESIGN.md](DESIGN.md), fixed before any measurement (ta
 |---|---|
 | `+cap` | Each priority level has a maximum wait (its SLO minus its run time). A request that has waited longer runs first, oldest first. |
 | `+promote` | Each fixed interval of waiting (250 µs on *class*) raises a request one priority level. |
-| `+rx` | Arrived packets become runnable requests before every decision, instead of only when a core is idle. |
 
 **Workloads**
 
@@ -137,14 +136,6 @@ Cycles per scheduling decision:
 | Real runs (*class*, ρ 0.9) | 30 | 63 | 70 | 124 | 112 |
 | Microbenchmark, 32 requests queued, warm cache ([details](results/main/pickbench.md)) | 16 | 240–272 | 240–412 | 320–764 | 560–700 |
 
-## 7. `+rx`
-
-![SLO-load with and without +rx](results/main/report/rx-slo-load.png)
-
-![deadlines with and without +rx](results/main/report/rx-deadlines.png)
-
-![where a request's time goes, class](results/main/plots/class-split.png)
-
 ---
 
 # Analysis
@@ -188,11 +179,6 @@ Cycles per scheduling decision:
 - **The options cost 1–2% (`+cap`) and 3–6% (`+promote`) more.**
 - **Per decision,** `hinted` takes 70 cycles against `fifo`'s 30 (about 17 ns more) in real runs. A full 32-request queue costs up to 412 cycles, and up to 764 with the options.
 
-**`+rx` (§7).**
-- **Most of a request's latency is outside the scheduler's queue.** On *class* at ρ 0.8, a short request under `hinted` spends about 2 µs of its 26 µs mean waiting in the queue; the rest is the network, the packet path and the reply.
-- **Turning packets into requests before every decision helps only where a few µs decide the SLO.** On *deadlines* (tight SLO 50 µs, about 40 µs at light load), the deadline-reading policies go 0.78 → 0.93, and tight's p99 at ρ 0.9 goes 70 → 39 µs.
-- **Everywhere else it ties,** and it lets new arrivals overtake deferred requests a little more (*class* batch p99 at ρ 0.8: 350 → 390 µs).
-
 ## Answers to the planning questions
 
 | Question | Answer |
@@ -209,12 +195,11 @@ Cycles per scheduling decision:
 
 1. **Use `hinted`:** best or tied on every workload, no tuning, about 2–3% of peak throughput. If an application sets only priorities, `prio` is equivalent.
 2. **Add `+cap` or `+promote` only if low-priority latency matters more than the HIGH tail.**
-3. **Turn on `+rx` only for very tight deadlines.**
-4. **For overload, use admission control;** no ordering helps.
+3. **For overload, use admission control;** no ordering helps.
 
 ## Pre-registered predictions
 
-7 held, 3 held in part, 5 refuted ([all checks](results/main/predictions.md)).
+7 held, 3 held in part, 5 refuted ([all checks](results/main/predictions.md)). The design also measured a third option, `+rx` (packets become requests before every decision); it is left out of this report, but P3 and P6 below concern it, and its results are in [results/main](results/main/index.md).
 
 | # | Prediction | Verdict | Measured |
 |---|---|---|---|

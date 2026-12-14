@@ -12,8 +12,6 @@ at a glance; analyze.py's figures in OUT/plots/ show every configuration.
   options-slo-load.png  SLO-load: each policy plain, +cap, +promote
   options-class.png     class: p99 per request type and batch's max, hinted
                         plain / +cap / +promote (fifo for reference)
-  rx-slo-load.png       SLO-load: each policy plain and +rx
-  rx-deadlines.png      deadlines: tight's p99 against load, with and without +rx
   cores.png             SLO-load against server cores (class, mixed)
   overload.png          served fraction per priority level past saturation
   overhead.png          highest sustained rate per core against cores
@@ -204,49 +202,6 @@ def fig_options_class(wd, out):
     save(fig, out, "options-class")
 
 
-def fig_rx_slo(wds, out):
-    groups = [w for w in BASE if w in wds]
-    fig, axes = plt.subplots(1, len(groups), figsize=(2.7 * len(groups), 3.0), squeeze=False,
-                             sharey=True)
-    for ax, w in zip(axes[0], groups):
-        A.axes_style(ax)
-        v = slo(wds[w], "base")
-        bars(ax, POLICIES, ["", "+rx"], lambda g, s: v.get(g + s),
-             ["#8a8780", "#1baf7a"], ["plain", "+rx"])
-        ax.set_xticklabels(POLICIES, rotation=30, ha="right")
-        ax.set_ylim(0.4, 1.05)
-        ax.set_title(w, loc="left")
-    axes[0][0].set_ylabel("SLO-load")
-    h, lab = axes[0][0].get_legend_handles_labels()
-    fig.legend(h, lab, loc="upper center", ncol=2, frameon=False, bbox_to_anchor=(0.5, -0.06))
-    fig.suptitle("+rx: SLO-load of each policy with and without it", x=0.01, ha="left", y=1.02)
-    save(fig, out, "rx-slo-load")
-
-
-def fig_rx_deadlines(wd, out):
-    sp = wd.spec("base")
-    cs = ["fifo", "fifo+rx", "hinted", "hinted+rx"]
-    styles = {c: ("--" if c.endswith("+rx") else "-") for c in cs}
-    ks = sp["kinds"]
-    fig, axes = plt.subplots(1, len(ks), figsize=(3.4 * len(ks), 2.9), squeeze=False)
-    for ax, k in zip(axes[0], ks):
-        A.axes_style(ax)
-        p99_lines(ax, wd, "base", k["name"], cs, styles)
-        s = S.slo_us(sp, k, wd.cal)
-        if s:
-            ax.axhline(s, color="#b03a2e", linestyle=(0, (4, 3)), linewidth=0.9)
-        ax.set_yscale("log")
-        ax.set_xlim(0.48, 1.0)
-        ax.set_title(kind_title(sp, k, wd.cal), loc="left")
-        ax.set_xlabel("load (rho)")
-    axes[0][0].set_ylabel("p99 latency (us), log scale")
-    h, lab = axes[0][0].get_legend_handles_labels()
-    fig.legend(h, lab, loc="upper center", ncol=4, frameon=False, bbox_to_anchor=(0.5, -0.02))
-    fig.suptitle("deadlines: p99 with and without +rx (dashed red: SLO)", x=0.01, ha="left",
-                 y=1.02)
-    save(fig, out, "rx-deadlines")
-
-
 def fig_cores(wds, out):
     ws = [w for w in ["class", "mixed"] if w in wds]
     fig, axes = plt.subplots(1, len(ws), figsize=(4.2 * len(ws), 3.0), squeeze=False,
@@ -347,14 +302,12 @@ def main(argv=None):
         A.DATA = a.data
     out = os.path.join(a.out or os.path.join(HERE, "results", a.session), "report")
     wds = A.load_all(a.session)
-    figs = [(fig_slo_load, wds), (fig_options_slo, wds), (fig_rx_slo, wds), (fig_cores, wds)]
+    figs = [(fig_slo_load, wds), (fig_options_slo, wds), (fig_cores, wds)]
     for w in BASE:
         if w in wds:
             figs.append((fig_p99, wds[w]))
     if "class" in wds:
         figs += [(fig_options_class, wds["class"]), (fig_overload, wds["class"])]
-    if "deadlines" in wds:
-        figs.append((fig_rx_deadlines, wds["deadlines"]))
     if "overhead" in wds:
         figs.append((fig_overhead, wds["overhead"]))
     for fn, arg in figs:
