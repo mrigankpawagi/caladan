@@ -46,7 +46,8 @@ PLABEL = {"fifo": "fifo", "prio": "prio", "prio_edf": "prio-edf", "hinted": "hin
 COL = dict(A.COLORS)
 COL.update({"hinted+cap": "#2a78d6", "hinted+promote": "#eb6834"})
 COL["prio"] = "#5aa0e6"
-COL["edf"] = "#c0392b"
+COL["edf"] = "#eb6834"
+COL["hinted+promote"] = "#d4a017"
 MARK = dict(A.MARKERS)
 MARK.update({"hinted+cap": "v", "hinted+promote": "X"})
 CLS = {"high": "HIGH", "normal": "NORMAL", "low": "LOW"}
@@ -322,24 +323,24 @@ def fig_cost(wd, out):
             k = r["knees"].get(c)
             if not k or not k["logistic"]:
                 continue
-            if k["censor"]:
-                # knee at the edge of the tested range: the logistic fit is not
-                # meaningful; use the step-search bound against fifo's step knee
-                d = 100 * (k["knee"] / f["knee"] - 1)
-            else:
-                d = 100 * (k["logistic"] / fp - 1)
-            put("cost.cores%d.%s" % (n, c), d, "%.1f")
-            put("knee.cores%d.%s" % (n, c), k["knee"] / n / 1000.0 if k["knee"] else None, "%.0f")
-            put("censor.cores%d.%s" % (n, c), k["censor"] or "", "%s")
             ci = k["ci"]
             ok = (not k["censor"] and ci and all(math.isfinite(x) for x in ci)
                   and (ci[1] - ci[0]) < 0.2 * fp)
+            if ok:
+                d = 100 * (k["logistic"] / fp - 1)
+            else:
+                # knee at the edge of the tested range, or no usable interval:
+                # the step-search knee against fifo's step knee
+                d = 100 * (k["knee"] / f["knee"] - 1)
+            put("cost.cores%d.%s" % (n, c), d, "%.1f")
+            put("knee.cores%d.%s" % (n, c), k["knee"] / n / 1000.0 if k["knee"] else None, "%.0f")
+            put("censor.cores%d.%s" % (n, c), k["censor"] or "", "%s")
             x = n + offs[c]
             if ok:
                 ax.errorbar([x], [d], yerr=[[d - 100 * (ci[0] / fp - 1)],
                                             [100 * (ci[1] / fp - 1) - d]],
                             fmt="none", ecolor=COL[c], elinewidth=0.7, capsize=1.2)
-            hollow = bool(k["censor"]) or not ok
+            hollow = not ok
             ax.plot([x], [d], marker=MARK.get(c, "o"), markersize=3.6, linestyle="none",
                     color=COL[c], markerfacecolor="white" if hollow else COL[c],
                     markeredgewidth=0.8, label=PLABEL[c] if n == min(cores_v) else None)
@@ -374,6 +375,21 @@ def cycles(wd):
         put("cyc.extra", d, "%.0f")
         cpu = A.counter_at(wd, "base", "hinted", 0.9, ("sweep",), "cycles_per_us")
         put("cyc.extra.ns", d / statistics.median(cpu.values()) * 1000 if cpu else None, "%.0f")
+
+
+def pickbench(session):
+    """Median cycles per decision at queue depth 32, warm cache: the range
+    over the microbenchmark's cases (1-3 classes, key patterns)."""
+    rows = []
+    for path in A.find_pickbench_csvs(session):
+        rows += A.load_pickbench(path)
+    per = {}
+    for r in rows:
+        if r["depth"] == 32 and r.get("case") == "warm" and r["median_cycles"] is not None:
+            per.setdefault(r["config"], []).append(r["median_cycles"])
+    for c, v in per.items():
+        put("pb.%s.lo" % c, min(v), "%.0f")
+        put("pb.%s.hi" % c, max(v), "%.0f")
 
 
 def other_numbers(wds):
@@ -440,6 +456,7 @@ def main(argv=None):
     if "overhead" in wds:
         fig_cost(wds["overhead"], figs)
     other_numbers(wds)
+    pickbench(a.session)
     missing = write_numbers(os.path.join(a.out, "numbers.tex"))
     for w in wds.values():
         for x in getattr(w, "warnings", []):
