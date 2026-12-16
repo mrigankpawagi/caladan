@@ -18,50 +18,53 @@
 \author{Mrigank Pawagi}
 
 \begin{abstract}
-Microsecond-scale services run requests that differ in importance, urgency and size, but
-Caladan, like most kernel-bypass runtimes, runs each core's ready requests in arrival order.
-A 5\us{} request that queues behind 50\us{} ones then misses its latency target long before
-the cores are busy. We let the application attach three hints to each request---a priority,
-a deadline and an expected run time---and sort each core's run queue by a prefix of one
-64-bit key built from them. On five synthetic workloads measured on real servers, the policy
-that reads all three hints raises the highest load at which every request type meets its p99
-target from \N{slo.class.fifo} to \N{slo.class.hinted} when the urgent requests are high
-priority, and from \N{slo.duration.fifo} to \N{slo.duration.hinted} when requests differ only
-in size. Deferred request types pay within their own targets, and a few wrong size hints cost
-little. The gain shrinks as cores are added, a fixed priority-before-deadline order can lose to
-earliest-deadline-first when a low-priority request's deadline is the one that binds, and no
-ordering helps once the server is overloaded. Ordering costs tens to hundreds of cycles per
-decision, depending on queue depth, and 2--5\% of peak throughput on 1\us{} requests.
+Microsecond-scale services run requests that differ in importance, urgency, and size, but
+Caladan, like most kernel-bypass runtimes, runs the ready requests on each core in arrival
+order. As a result, a 5\us{} request that queues behind 50\us{} requests can miss its latency
+target long before the cores are busy. We let the application attach three hints to each
+request (a priority, a deadline, and an expected service time), and sort each core's run queue
+by a prefix of a 64-bit key built from them. On five synthetic workloads measured on real
+servers, the policy that reads all three hints raises the highest load at which every request
+type meets its p99 target from \N{slo.class.fifo} to \N{slo.class.hinted} when the urgent
+requests have high priority, and from \N{slo.duration.fifo} to \N{slo.duration.hinted} when
+requests differ only in size. Deferred request types pay for this within their own targets,
+and a few wrong service-time hints cost little. However, the gain shrinks as cores are added,
+a fixed priority-before-deadline order can lose to earliest-deadline-first when the deadline of
+a low-priority request is the one that binds, and no ordering helps once the server is
+overloaded. Ordering costs tens to hundreds of cycles per decision, depending on queue depth,
+and 2--5\% of peak throughput on 1\us{} requests.
 \end{abstract}
 
 \maketitle
 
 \section{Introduction}
 
-Datacenter services are increasingly built from remote procedure calls that do a few
-microseconds of work each~\cite{barroso2017killer}. At this scale the tail of the latency
-distribution, not the mean, decides whether a service meets its objectives, because a user
-request fans out to many servers and waits for the slowest~\cite{dean2013tail}. Kernel-bypass
-runtimes such as Shenango~\cite{ousterhout2019shenango} and Caladan~\cite{fried2020caladan}
-remove most of the operating system's overhead and balance load across cores at microsecond
-granularity, but each core still runs its ready requests in the order they arrived.
+Datacenter services are increasingly built from remote procedure calls that each do a few
+microseconds of work~\cite{barroso2017killer}. At this scale, whether a service meets its
+objectives depends on the tail of the latency distribution rather than the mean, because a user
+request fans out to many servers and has to wait for the slowest one~\cite{dean2013tail}.
+Kernel-bypass runtimes such as Shenango~\cite{ousterhout2019shenango} and
+Caladan~\cite{fried2020caladan} remove most of the operating system's overhead and balance load
+across cores at microsecond granularity. However, each core still runs its ready requests in
+the order they arrived.
 
-Arrival order is a poor choice when requests differ. A 5\us{} request that arrives behind one
-50\us{} request waits ten times its own run time; behind a few, it misses any reasonable
-target. In the first workload we study, three request types share four cores: under arrival
-order, the short, high-priority type misses its p99 target once the load exceeds
-\N{slo.class.fifo}, although the same machine can carry a load of \N{slo.class.hinted} when
-the short requests are run first.
+Arrival order works poorly when requests differ. A 5\us{} request that arrives behind a single
+50\us{} request waits ten times its own service time, and behind a few such requests it misses
+any reasonable target. For example, in the first workload we study, three request types share
+four cores. Under arrival order, the short, high-priority type misses its p99 target once the
+load exceeds \N{slo.class.fifo}, although the same machine can carry a load of
+\N{slo.class.hinted} when the short requests are run first.
 
-\paragraph{Why hints.} A scheduler cannot infer what it would need to do better. Importance is
-a fact about the business (an interactive query versus a background compaction). A deadline is
-what remains of a budget set further upstream, for example by a fan-out that must answer
-within 1\,ms. A request's run time is unknown until it has run; preemptive
-systems~\cite{kaffes2019shinjuku,iyer2023concord} discover it by interrupting requests at a
-fine quantum, but Caladan preempts only after 100\us, longer than every request we study. The
-application, however, usually knows all three when it receives the request. Caladan already
-runs every request as its own lightweight thread, and its run queue holds those threads, so a
-hint attached to the thread sits exactly where the scheduling decision is made.
+\paragraph{Why hints.} The scheduler cannot infer on its own the information it would need to
+do better. Importance comes from the application's own goals (for example, an interactive query
+versus a background compaction). A deadline is what remains of a budget set further upstream,
+for example by a fan-out that must answer within 1\,ms. The service time of a request is
+unknown until it has run; preemptive systems~\cite{kaffes2019shinjuku,iyer2023concord} discover
+it by interrupting requests at a fine quantum, but Caladan preempts only after 100\us, which is
+longer than every request we study. The application, on the other hand, usually knows all three
+when it receives the request. Since Caladan already runs every request as its own lightweight
+thread and its run queue holds those threads, a hint attached to the thread is available exactly
+where the scheduling decision is made.
 
 \paragraph{This paper} asks four questions:
 \textbf{(Q1)} how much usable load does ordering by hints recover, and who pays for it?
@@ -69,50 +72,51 @@ hint attached to the thread sits exactly where the scheduling decision is made.
 \textbf{(Q3)} how does ordering interact with work stealing and with more cores?
 \textbf{(Q4)} what does it cost?
 We contribute (1) a hint interface for Caladan threads and a family of policies that are
-prefixes of one sort key, plus two options against starvation (\S\ref{sec:design});
-(2) measurements on real servers over five workloads with three repeats each
-(\S\ref{sec:method}); and (3) the answers (\S\ref{sec:results}--\S\ref{sec:cost}): hints
-recover \N{gain.deadlines}--\N{gain.duration}\% more load within the targets where they tell
-requests apart, deferred requests pay within their own targets, and the cost is a few
-percent of peak throughput---but the gain shrinks with cores, a fixed key can order conflicting
-hints wrongly, and overload needs admission control rather than ordering.
+prefixes of one sort key, along with two options against starvation (\S\ref{sec:design});
+(2) measurements on real servers over five workloads, with three repeats each
+(\S\ref{sec:method}); and (3) answers to these questions
+(\S\ref{sec:results}--\S\ref{sec:cost}). Where hints tell requests apart, they recover
+\N{gain.deadlines}--\N{gain.duration}\% more load within the targets, the deferred requests pay
+within their own targets, and the cost is a few percent of peak throughput. However, the gain
+shrinks with more cores, a fixed key can order conflicting hints wrongly, and overload needs
+admission control rather than ordering.
 
 \section{Background: scheduling in Caladan}
 \label{sec:background}
 
 Caladan dedicates one core to the \emph{IOKernel}, which steers incoming packets to the
 application's cores and grants cores to applications. Each application core runs a kernel
-thread (\emph{kthread}) that multiplexes lightweight user threads. For a network service, each
-arriving request becomes a new user thread. A kthread keeps its ready threads in a 32-slot
-ring, its \emph{run queue}; threads that do not fit wait in an overflow list in arrival order.
-Packets wait in a per-kthread receive queue and are turned into threads in batches, mainly
-when the kthread has nothing else to run. An idle kthread steals ready threads, and pending
-packets, from other kthreads. Stock Caladan picks the oldest thread in the run queue, so
-requests run in arrival order within each core.
+thread (\emph{kthread}) that multiplexes lightweight user threads, and for a network service,
+each arriving request becomes a new user thread. A kthread keeps its ready threads in a 32-slot
+ring, its \emph{run queue}, and threads that do not fit wait in an overflow list in arrival
+order. Packets wait in a per-kthread receive queue and are turned into threads in batches,
+mainly when the kthread has nothing else to run. An idle kthread steals ready threads, as well
+as pending packets, from other kthreads. Stock Caladan picks the oldest thread in the run
+queue, so requests run in arrival order within each core.
 
 \section{Design}
 \label{sec:design}
 
-\paragraph{Interface.} A hint is three optional fields: a priority class (HIGH, NORMAL or
-LOW), an absolute deadline in microseconds, and an expected run time in microseconds. An
+\paragraph{Interface.} A hint has three optional fields: a priority class (HIGH, NORMAL, or
+LOW), an absolute deadline in microseconds, and an expected service time in microseconds. An
 application sets them when it spawns a thread (\texttt{thread\_spawn\_with\_hints}) or later
 (\texttt{thread\_set\_hints}). A UDP service registers a \emph{classifier} callback with its
-listener; the runtime calls it for each incoming request and attaches the hints it returns to
+listener, and the runtime calls it for each incoming request and attaches the returned hints to
 the request's thread before the thread becomes runnable.
 
-\paragraph{One key, several policies.} The runtime packs a thread's hints into a 64-bit key:
-2 bits of class, 42 bits of deadline and 20 bits of run time, with a missing deadline or run
-time encoded as all ones so that it sorts last. At each decision, a kthread scans the threads
+\paragraph{Policies.} The runtime packs a thread's hints into a 64-bit key with 2 bits of
+class, 42 bits of deadline, and 20 bits of service time, where a missing deadline or service
+time is encoded as all ones so that it sorts last. At each decision, a kthread scans the threads
 in its run queue (at most 32) and runs the one with the smallest value of a \emph{prefix} of
 the key, breaking ties by arrival order (Table~\ref{tab:policies}). Each policy reads one more
-field than the one before it, so they cost the same and the difference between neighbours
-isolates one hint. As a foil, \pol{edf} masks out the class and orders by deadline alone.
-Under every policy except \pol{fifo}, the runtime's own helper threads sort ahead of
-application threads.
+field than the previous one, so all of them cost the same and the difference between
+neighboring policies isolates the effect of one hint. As a foil, \pol{edf} masks out the class
+and orders by deadline alone. Under every policy except \pol{fifo}, the runtime's own helper
+threads sort ahead of application threads.
 
 \begin{table}[t]
-\caption{Policies. Each orders the run queue by a prefix of the key class\,|\,deadline\,|\,run
-time; ties go to the oldest thread.}
+\caption{Policies. Each orders the run queue by a prefix of the key class\,|\,deadline\,|\,service
+time, and ties go to the oldest thread.}
 \label{tab:policies}
 \small
 \begin{tabular}{@{}ll@{}}
@@ -128,35 +132,35 @@ Policy & Runs next \\
 \end{tabular}
 \end{table}
 
-\paragraph{What is not ordered.} Ordering is local to one kthread's run queue. The overflow
-list, the receive queue and work stealing all ignore hints: a stealing kthread takes threads
-from another run queue without looking at their keys.
+\paragraph{What is not ordered.} Ordering is local to the run queue of one kthread. The
+overflow list, the receive queue, and work stealing all ignore hints, so a stealing kthread
+takes threads from another run queue without looking at their keys.
 
 \paragraph{Options against starvation.} Strict priority can make LOW requests wait without
-bound. Two options limit this. \pol{+cap} gives each class a wait threshold (its target minus
-its run time); a thread that has waited longer than its class's threshold runs first, oldest
-first.
-\pol{+promote} raises a waiting thread one class for every fixed interval it waits (250\us{}
-in \wl{Tiers}). Both apply to the policies that read priority.
+bound, and we provide two options to limit this. With \pol{+cap}, each class has a wait
+threshold (its target minus its service time), and a thread that has waited longer than the
+threshold of its class runs first, oldest first. With \pol{+promote}, a waiting thread is
+raised one class for every fixed interval it waits (250\us{} in \wl{Tiers}). Both options apply
+to the policies that read priority.
 
 \section{Methodology}
 \label{sec:method}
 
 \paragraph{Testbed.} Each experiment uses a server and a load-generating client, both with an
-Intel Xeon E5-2640~v4 (10 cores, 2.4\,GHz, turbo off) and a Mellanox ConnectX-4~Lx NIC,
-running Caladan. The server application uses 4 cores unless noted. The client sends UDP
-requests with Poisson arrivals over 32 connections per server core. We used three identical
-server--client pairs; all repeats of a workload ran on one pair, with the exceptions noted in
-\S\ref{sec:limits}.
+Intel Xeon E5-2640~v4 (10 cores, 2.4\,GHz, turbo off) and a Mellanox ConnectX-4~Lx NIC, and
+both running Caladan. The server application uses 4 cores unless noted otherwise. The client
+sends UDP requests with Poisson arrivals over 32 connections per server core. We used three
+identical server--client pairs, and all repeats of a workload ran on one pair, with the
+exceptions noted in \S\ref{sec:limits}.
 
-\paragraph{Workloads.} A request's handler spins for its run time. The client picks each
-request's type by its share, and the server's classifier sets the type's hints
-(Table~\ref{tab:workloads}). The hints are exact except in \wl{Mislabeled}.
+\paragraph{Workloads.} The handler of a request spins for its service time. The client picks
+the type of each request according to the type's share, and the server's classifier sets the
+hints for that type (Table~\ref{tab:workloads}). The hints are exact except in \wl{Mislabeled}.
 
 \begin{table}[t]
-\caption{Workloads: each request type's share, run time, priority and deadline (after
-arrival). Every type also carries its run time as a hint, except in \wl{Tiers}; a type with no
-priority listed is NORMAL.}
+\caption{Workloads, with the share, service time, priority, and deadline (relative to arrival)
+of each request type. Every type also carries its service time as a hint, except in
+\wl{Tiers}, and a type with no priority listed is NORMAL.}
 \label{tab:workloads}
 \small
 \begin{tabular}{@{}lp{6.1cm}@{}}
@@ -171,27 +175,28 @@ bulk 20\%, 50\us, NORMAL, due 300\us; batch 10\%, 50\us, LOW, due 550\us \\
 \end{tabular}
 \end{table}
 
-\paragraph{Load and targets.} Load $\rho$ is the offered request rate times the mean run time,
-divided by the server's cores; it excludes packet processing, so the server saturates just
-below $\rho\,{=}\,1$. Each request type has a p99 target (its \emph{SLO}): its deadline if it
-has one, and otherwise the longest run time in the workload (50\us) plus ten times its own run
-time. The first term is a floor no ordering can beat: requests are not preempted, so any request
-may find a 50\us{} request just started on its core. The second allows queueing and network
-time up to ten times the request's own work.
+\paragraph{Load and targets.} Load $\rho$ is the offered request rate times the mean service
+time, divided by the number of server cores. It excludes packet processing, so the server
+saturates just below $\rho\,{=}\,1$. Each request type has a p99 target (its \emph{SLO}), which
+is its deadline if it has one, and otherwise the longest service time in the workload (50\us)
+plus ten times its own service time. The first term is a floor that no ordering can beat, since
+requests are not preempted and any request may find a 50\us{} request that has just started on
+its core. The second term allows queueing and network time of up to ten times the request's own
+work.
 
 \paragraph{Metric.} \emph{SLO-load} is the highest load at which every request type meets its
 SLO and at least 99\% of requests are answered. We find it by bisection over $\rho \in
-[0.4,1.0]$ to a resolution of 0.01; each level runs 4\,s after a 1\,s ramp. Every
-configuration runs three times on the same pair, in a shuffled order, and we report the
-median. We call two configurations different only if every repeat differs by more than 5\%;
+[0.4,1.0]$ to a resolution of 0.01, where each level runs for 4\,s after a 1\,s ramp. Every
+configuration runs three times on the same pair in a shuffled order, and we report the median.
+We consider two configurations different only if every repeat differs by more than 5\%;
 configurations that are identical by construction (for example \pol{prio} and \pol{fifo} when
 all requests share one priority) always fell within this band. Latency curves come from
 separate sweeps over $\rho = 0.5, 0.55, \dots, 0.95$, which also record scheduler counters
-(cycles per decision, steals); the searches run without them.
+(cycles per decision and steals), while the searches run without them.
 
-\paragraph{Control.} Because every key policy also runs helper threads first, a gain could come
-from that rather than from the hints. It does not: \pol{prio} ties \pol{fifo} on \wl{Urgency}
-(\N{slo.deadlines.prio} vs.\ \N{slo.deadlines.fifo}) and on \wl{Bimodal}
+\paragraph{Control.} Since every policy that uses the key also runs helper threads first, a
+gain could come from that rather than from the hints. However, \pol{prio} ties \pol{fifo} on
+\wl{Urgency} (\N{slo.deadlines.prio} vs.\ \N{slo.deadlines.fifo}) and on \wl{Bimodal}
 (\N{slo.duration.prio} vs.\ \N{slo.duration.fifo}), where priorities do not differ.
 
 \section{Results}
@@ -200,117 +205,122 @@ from that rather than from the hints. It does not: \pol{prio} ties \pol{fifo} on
 \begin{figure*}[t]
 \centering
 \includegraphics[width=\textwidth]{figs/slo-load}
-\caption{SLO-load of each policy on each workload (4 server cores). Bars: median of three
-repeats; dots: the repeats. Two configurations count as different only if every repeat
-differs by more than 5\%.}
+\caption{SLO-load of each policy on each workload (4 server cores). Bars show the median of
+three repeats and dots show the repeats. Two configurations count as different only if every
+repeat differs by more than 5\%.}
 \label{fig:slo}
 \end{figure*}
 
-\subsection{Each hint helps where it separates requests}
+\subsection{Gains from each hint}
 
-Figure~\ref{fig:slo} shows the headline. On \wl{Tiers}, every policy that reads priority
-raises SLO-load from \N{slo.class.fifo} to \N{slo.class.hinted}. On \wl{Bimodal}, only
-\pol{hinted}, which reads the run time, gains (\N{slo.duration.fifo} to
+Figure~\ref{fig:slo} shows the SLO-load of each policy on each workload. On \wl{Tiers}, every
+policy that reads priority raises SLO-load from \N{slo.class.fifo} to \N{slo.class.hinted}. On
+\wl{Bimodal}, only \pol{hinted}, which reads the service time, gains (\N{slo.duration.fifo} to
 \N{slo.duration.hinted}). On \wl{Urgency}, the policies that read deadlines reach
-\N{slo.deadlines.hinted} against \N{slo.deadlines.fifo}. A policy that does not read the hint
-that separates the request types ties \pol{fifo}; \pol{hinted}, which reads all three, is never
-worse than \pol{prio}, \pol{prio-edf} or \pol{fifo}.
+\N{slo.deadlines.hinted} against \N{slo.deadlines.fifo}. In general, a policy that does not
+read the hint that separates the request types ties \pol{fifo}, and \pol{hinted}, which reads
+all three, is never worse than \pol{prio}, \pol{prio-edf}, or \pol{fifo}.
 
-The deadline gain is the smallest, and the reason lies outside the run queue. On \wl{Urgency}
-the tight requests have 50\us{} for the whole round trip, of which their 10\us{} run time and
-the network and packet path already use most at light load. A request still waiting as a
-packet in the receive queue is not yet a thread, so none of these policies can order it; with
-tight budgets, that unordered wait decides the outcome.
+The gain from deadlines is the smallest, because of what happens outside the run queue. On
+\wl{Urgency}, the tight requests have 50\us{} for the whole round trip, and their 10\us{}
+service time together with the network and packet path already use most of it at light load. A
+request that is still waiting as a packet in the receive queue is not yet a thread, so none of
+these policies can order it, and with such tight budgets this unordered wait decides the
+outcome.
 
-\subsection{Who gains and who pays}
+\subsection{Effect on each request type}
 
 \begin{figure*}[t]
 \centering
 \includegraphics[width=\textwidth]{figs/tiers}
-\caption{\wl{Tiers}: p99 latency of each request type against load, and batch's maximum
-latency, for \pol{fifo}, \pol{hinted} and its two options (log scale). Dashed: the SLO.
-Bands: range of three repeats. \pol{prio} and \pol{prio-edf} match \pol{hinted} here.}
+\caption{\wl{Tiers}: p99 latency of each request type against load, and the maximum latency of
+batch, for \pol{fifo}, \pol{hinted}, and its two options (log scale). The dashed line is the
+SLO and the bands show the range of three repeats. \pol{prio} and \pol{prio-edf} match
+\pol{hinted} here.}
 \label{fig:tiers}
 \end{figure*}
 
-Ordering moves waiting time; it cannot remove it~\cite{kleinrock1965conservation}.
-Figure~\ref{fig:tiers} shows where it goes on \wl{Tiers}. At \rhoeq{0.8}, the short HIGH
-requests' p99 drops from \N{p99.class.fifo.short.0.8}\us{} to
-\N{p99.class.hinted.short.0.8}\us, while the LOW batch requests' rises from
-\N{p99.class.fifo.batch.0.8}\us{} to \N{p99.class.hinted.batch.0.8}\us---still under their
-\N{slo.us.class.batch}\us{} target. SLO-load is set by the deferred type once the favoured
-one is protected: under \pol{hinted} it is batch that fails first. The same holds on
-\wl{Bimodal}: at \rhoeq{0.9} the short requests' p99 falls from
-\N{p99.duration.fifo.short.0.9}\us{} to \N{p99.duration.hinted.short.0.9}\us, and the long
-ones' rises from \N{p99.duration.fifo.long.0.9}\us{} to \N{p99.duration.hinted.long.0.9}\us{}
-against a \N{slo.us.duration.long}\us{} target.
+Ordering can only move waiting time between requests, and cannot remove
+it~\cite{kleinrock1965conservation}. Figure~\ref{fig:tiers} shows where it goes on
+\wl{Tiers}. At \rhoeq{0.8}, the p99 of the short HIGH requests drops from
+\N{p99.class.fifo.short.0.8}\us{} to \N{p99.class.hinted.short.0.8}\us, while that of the LOW
+batch requests rises from \N{p99.class.fifo.batch.0.8}\us{} to
+\N{p99.class.hinted.batch.0.8}\us, which is still under their \N{slo.us.class.batch}\us{}
+target. Once the favored type is protected, SLO-load is set by the deferred type, and under
+\pol{hinted} it is batch that fails first. The same holds on \wl{Bimodal}: at \rhoeq{0.9}, the
+p99 of the short requests falls from \N{p99.duration.fifo.short.0.9}\us{} to
+\N{p99.duration.hinted.short.0.9}\us, and that of the long ones rises from
+\N{p99.duration.fifo.long.0.9}\us{} to \N{p99.duration.hinted.long.0.9}\us{} against a
+\N{slo.us.duration.long}\us{} target.
 
-\paragraph{Wrong hints are cheap.} In \wl{Mislabeled}, 2\% of all requests are long but claim
-to be short. They jump the queue (their p99 at \rhoeq{0.9} falls from
+\paragraph{Wrong hints.} In \wl{Mislabeled}, 2\% of all requests are long but claim to be
+short. These requests jump the queue (their p99 at \rhoeq{0.9} falls from
 \N{p99.duration-mislabeled.fifo.liar.0.9}\us{} to
 \N{p99.duration-mislabeled.hinted.liar.0.9}\us), and each one delays the short requests behind
-it, but the truly short requests still see \N{p99.duration-mislabeled.hinted.short.0.9}\us{}
-against \N{p99.duration-mislabeled.fifo.short.0.9}\us{} under \pol{fifo}. SLO-load drops only
-from \N{slo.duration.hinted} to \N{slo.duration-mislabeled.hinted} at the one mislabeling rate we
+it. However, the truly short requests still see
+\N{p99.duration-mislabeled.hinted.short.0.9}\us{} against
+\N{p99.duration-mislabeled.fifo.short.0.9}\us{} under \pol{fifo}, and SLO-load drops only from
+\N{slo.duration.hinted} to \N{slo.duration-mislabeled.hinted} at the one mislabeling rate we
 tested.
 
-\paragraph{Nothing starves below saturation.} Every request type was served at every load up to
-\rhoeq{0.9} under every policy, and each class's share of the CPU matched its share of the
-offered work (under \pol{hinted} at \rhoeq{0.9}: \N{cpushare.high}\%, \N{cpushare.normal}\%
-and \N{cpushare.low}\% for HIGH, NORMAL and LOW), as it must when every request is served.
-Ordering changes \emph{when} a request runs. What stretches is the deferred type's worst case:
-batch's maximum latency at \rhoeq{0.9} is \N{maxratio.class}$\times$ that under \pol{fifo}.
+\paragraph{Starvation.} Every request type was served at every load up to \rhoeq{0.9} under
+every policy, and the share of the CPU used by each class matched its share of the offered work
+(under \pol{hinted} at \rhoeq{0.9}: \N{cpushare.high}\%, \N{cpushare.normal}\%, and
+\N{cpushare.low}\% for HIGH, NORMAL, and LOW), as it must when every request is served.
+Ordering only changes when a request runs, and what grows is the worst case of the deferred
+type: at \rhoeq{0.9}, the maximum latency of batch is \N{maxratio.class}$\times$ that under
+\pol{fifo}.
 
-\subsection{When hints disagree}
+\subsection{Conflicting hints}
 
 \begin{figure*}[t]
 \centering
 \includegraphics[width=\textwidth]{figs/conflict}
-\caption{\wl{Conflict}: p99 latency of each request type against load (log scale). Dashed:
-the SLO (the type's deadline).}
+\caption{\wl{Conflict}: p99 latency of each request type against load (log scale). The dashed
+line is the SLO (the deadline of the type).}
 \label{fig:conflict}
 \end{figure*}
 
-\wl{Conflict} gives requests both a priority and a deadline, and the two disagree: the LOW
+In \wl{Conflict}, requests have both a priority and a deadline, and the two disagree: the LOW
 batch requests are due within 550\us{} and the NORMAL bulk requests within 300\us, while the
-loose HIGH requests are due only within 500\us. \pol{hinted} always puts priority first, so
+loose HIGH requests are due only within 500\us. Since \pol{hinted} always puts priority first,
 batch and bulk wait behind every HIGH request, including loose ones that could afford to wait,
-and batch is the type that fails first. \pol{edf} ignores priority and orders every request by
-deadline. Figure~\ref{fig:conflict} shows the trade: at \rhoeq{0.9}, \pol{edf} holds batch's
-p99 to \N{p99.mixed.edf.batch.0.9}\us{} where \pol{hinted} lets it reach
-\N{p99.mixed.hinted.batch.0.9}\us, and in exchange loose requests' p99 grows from
-\N{p99.mixed.hinted.loose.0.9}\us{} to \N{p99.mixed.edf.loose.0.9}\us. On four to eight cores
-the two policies' SLO-loads tie (four cores: \N{slo.mixed.edf} for \pol{edf},
-\N{slo.mixed.hinted} for \pol{hinted}), but on two cores \pol{edf} is clearly higher
-(\N{slo.mixed.cores2.edf} vs.\ \N{slo.mixed.cores2.hinted}, Figure~\ref{fig:cores}). A fixed
-order that puts priority before deadline can therefore lose when a lower-priority request's
-deadline is the one that binds; a key that reads priority only to break deadline ties, or that
-turns priority into a deadline offset, would avoid it.
+and batch is the type that fails first. On the other hand, \pol{edf} ignores priority and
+orders every request by deadline. Figure~\ref{fig:conflict} shows the trade-off: at
+\rhoeq{0.9}, \pol{edf} holds the p99 of batch to \N{p99.mixed.edf.batch.0.9}\us{} where
+\pol{hinted} lets it reach \N{p99.mixed.hinted.batch.0.9}\us, and in exchange the p99 of loose
+requests grows from \N{p99.mixed.hinted.loose.0.9}\us{} to \N{p99.mixed.edf.loose.0.9}\us. On
+four to eight cores, the SLO-loads of the two policies tie (four cores: \N{slo.mixed.edf} for
+\pol{edf}, \N{slo.mixed.hinted} for \pol{hinted}), but on two cores \pol{edf} is clearly higher
+(\N{slo.mixed.cores2.edf} vs.\ \N{slo.mixed.cores2.hinted}, Figure~\ref{fig:cores}). Therefore,
+a fixed order that puts priority before deadline can lose when the deadline of a lower-priority
+request is the one that binds. A key that reads priority only to break deadline ties, or that
+turns priority into a deadline offset, would avoid this.
 
 \subsection{Starvation options and overload}
 
-The options move latency from the favoured types to the deferred one
-(Figure~\ref{fig:tiers}). Above \rhoeq{0.85} they roughly halve batch's p99 under
-\pol{hinted} (at \rhoeq{0.9}: \N{p99.class.hinted.batch.0.9}\us{} plain,
-\N{p99.class.hinted+cap.batch.0.9}\us{} with \pol{+cap},
-\N{p99.class.hinted+promote.batch.0.9}\us{} with \pol{+promote}) and cut its maximum from
-\N{max.class.hinted.batch.0.9}\us{} to \N{max.class.hinted+cap.batch.0.9}\us{} and
-\N{max.class.hinted+promote.batch.0.9}\us, close to \pol{fifo}'s
-\N{max.class.fifo.batch.0.9}\us. The other types pay: short HIGH requests' p99 rises from
+The options move latency from the favored types to the deferred one (Figure~\ref{fig:tiers}).
+Above \rhoeq{0.85}, they roughly halve the p99 of batch under \pol{hinted} (at \rhoeq{0.9}:
+\N{p99.class.hinted.batch.0.9}\us{} plain, \N{p99.class.hinted+cap.batch.0.9}\us{} with
+\pol{+cap}, and \N{p99.class.hinted+promote.batch.0.9}\us{} with \pol{+promote}) and cut its
+maximum from \N{max.class.hinted.batch.0.9}\us{} to \N{max.class.hinted+cap.batch.0.9}\us{} and
+\N{max.class.hinted+promote.batch.0.9}\us, which is close to the \N{max.class.fifo.batch.0.9}\us{}
+of \pol{fifo}. The other types pay for this: the p99 of short HIGH requests rises from
 \N{p99.class.hinted.short.0.9}\us{} to \N{p99.class.hinted+cap.short.0.9}\us{} and
-\N{p99.class.hinted+promote.short.0.9}\us, and long NORMAL ones' from
+\N{p99.class.hinted+promote.short.0.9}\us, and that of long NORMAL ones from
 \N{p99.class.hinted.long.0.9}\us{} to \N{p99.class.hinted+cap.long.0.9}\us{} and
-\N{p99.class.hinted+promote.long.0.9}\us. Neither option changes SLO-load beyond the tie band on
-any workload (\wl{Tiers}: \N{slo.class.hinted+cap} and \N{slo.class.hinted+promote} against
-\N{slo.class.hinted}). They are knobs for deciding which type's tail matters most, not fixes for
-starvation, which did not occur below saturation.
+\N{p99.class.hinted+promote.long.0.9}\us. Neither option changes SLO-load beyond the tie band
+on any workload (\wl{Tiers}: \N{slo.class.hinted+cap} and \N{slo.class.hinted+promote} against
+\N{slo.class.hinted}). The options therefore decide which type's tail matters most, and
+starvation itself did not occur below saturation.
 
-Past saturation, no ordering helps. At offered loads of $\rho = 1.1$--$1.3$, \pol{hinted} answers
-\N{ovl.hinted.high.1.1}\%, \N{ovl.hinted.high.1.2}\% and \N{ovl.hinted.high.1.3}\% of HIGH
-requests, within a point of what it answers for NORMAL and LOW, and of what \pol{fifo} answers
-(\N{ovl.fifo.high.1.1}\%, \N{ovl.fifo.high.1.2}\% and \N{ovl.fifo.high.1.3}\% of HIGH). The backlog sits in the
-arrival-order overflow list and in the receive queue, where hints are not consulted, and
-excess packets are dropped before they become threads. Protecting HIGH requests in overload
+Once the server is past saturation, no ordering helps. At offered loads of $\rho = 1.1$--$1.3$,
+\pol{hinted} answers \N{ovl.hinted.high.1.1}\%, \N{ovl.hinted.high.1.2}\%, and
+\N{ovl.hinted.high.1.3}\% of HIGH requests, which is within a point of what it answers for
+NORMAL and LOW, and of what \pol{fifo} answers (\N{ovl.fifo.high.1.1}\%,
+\N{ovl.fifo.high.1.2}\%, and \N{ovl.fifo.high.1.3}\% of HIGH). The backlog sits in the
+arrival-order overflow list and in the receive queue, where hints are not consulted, and excess
+packets are dropped before they become threads. Protecting HIGH requests in overload therefore
 needs admission control.
 
 \subsection{More cores and uneven load}
@@ -322,19 +332,20 @@ needs admission control.
 \label{fig:cores}
 \end{figure}
 
-With more cores, arrival order itself improves: a short request is less likely to find every
-core busy with long ones. Figure~\ref{fig:cores} shows \pol{fifo}'s SLO-load on \wl{Tiers}
-rising from \N{slo.class.cores2.fifo} on two cores to \N{slo.class.cores8.fifo} on eight,
-while \pol{hinted} goes from \N{slo.class.cores2.hinted} to \N{slo.class.cores8.hinted}; the
-gain shrinks from \N{ratio.class.cores2}$\times$ to \N{ratio.class.cores8}$\times$.
-Work stealing ignores hints, but what it finds to steal depends on the order: under
-\pol{hinted} on eight cores, \N{stolen.cores8.hinted.low}\% of LOW requests ran on a core that
-stole them, against \N{stolen.cores8.hinted.high}\% of HIGH requests (under \pol{fifo},
-\N{stolen.cores8.fifo.high}\% of every class), because a HIGH request rarely waits long enough to
-be stolen. Since HIGH requests are the majority, they still make up most of the stolen threads.
-When one of four cores receives 40\% of the requests instead of 25\%,
-every policy ties its balanced SLO-load (\pol{hinted}: \N{slo.class.skew.hinted} vs.\
-\N{slo.class.hinted}); stealing absorbs the imbalance.
+With more cores, arrival order itself performs better, since a short request is less likely to
+find every core busy with long ones. Figure~\ref{fig:cores} shows that the SLO-load of
+\pol{fifo} on \wl{Tiers} rises from \N{slo.class.cores2.fifo} on two cores to
+\N{slo.class.cores8.fifo} on eight, while that of \pol{hinted} goes from
+\N{slo.class.cores2.hinted} to \N{slo.class.cores8.hinted}, so the gain shrinks from
+\N{ratio.class.cores2}$\times$ to \N{ratio.class.cores8}$\times$. Work stealing ignores hints,
+but what it finds to steal depends on the order. Under \pol{hinted} on eight cores,
+\N{stolen.cores8.hinted.low}\% of LOW requests ran on a core that stole them, against
+\N{stolen.cores8.hinted.high}\% of HIGH requests (under \pol{fifo},
+\N{stolen.cores8.fifo.high}\% of every class), because a HIGH request rarely waits long enough
+to be stolen. Since HIGH requests are the majority, they still make up most of the stolen
+threads. When one of four cores receives 40\% of the requests instead of 25\%, every policy ties
+its balanced SLO-load (\pol{hinted}: \N{slo.class.skew.hinted} vs.\ \N{slo.class.hinted}), as
+stealing absorbs the imbalance.
 
 \section{Cost}
 \label{sec:cost}
@@ -343,104 +354,105 @@ every policy ties its balanced SLO-load (\pol{hinted}: \N{slo.class.skew.hinted}
 \centering
 \includegraphics[width=\columnwidth]{figs/cost}
 \caption{Knee throughput relative to \pol{fifo} at each core count (1\us{} requests, identical
-hints). Filled points: logistic 50\% point, with its bootstrap 95\% interval; grey band:
-\pol{fifo}'s own interval. Hollow points: the step-search knee, where the knee lies at the edge
-of the tested range or the interval is not estimable.}
+hints). Filled points show the logistic 50\% point with its bootstrap 95\% interval, and the grey
+band shows the interval of \pol{fifo} itself. Hollow points show the step-search knee, used where
+the knee lies at the edge of the tested range or the interval cannot be estimated.}
 \label{fig:cost}
 \end{figure}
 
-To isolate the cost of ordering, we send 1\us{} requests that all carry the same hints, so
+To isolate the cost of ordering, we send 1\us{} requests that all carry the same hints, so that
 every policy runs them in the same order and the options never fire. The \emph{knee} is the
-highest offered rate at which every request is answered and p99 stays within 120\us{}
-(ten times stock's light-load p99); we fit the pass rate of 3--5 repeats per rate with a
-logistic curve and report its 50\% point with a bootstrap interval. \pol{stock} is Caladan
-with hint support compiled out.
+highest offered rate at which every request is answered and p99 stays within 120\us{} (ten
+times the light-load p99 of \pol{stock}). We fit the pass rate of 3--5 repeats per rate with a
+logistic curve and report its 50\% point with a bootstrap interval. \pol{stock} is Caladan with
+hint support compiled out.
 
-Figure~\ref{fig:cost} shows each configuration's knee relative to \pol{fifo}. Compiling
-hint support in costs throughput even when nothing is reordered: \pol{stock}'s knee is
-$\N{cost.cores2.stock}$\%, $\N{cost.cores6.stock}$\% and $\N{cost.cores8.stock}$\% higher than
-\pol{fifo}'s on 2, 6 and 8 cores (on 4 cores it lies beyond the tested range). \pol{fifo} does
-not scan the queue, so this is not the cost of ordering; we did not locate it (candidates are the
-larger thread structure and the hint bookkeeping on every spawn and wakeup).
+Figure~\ref{fig:cost} shows the knee of each configuration relative to \pol{fifo}. Compiling in
+hint support costs throughput even when nothing is reordered: the knee of \pol{stock} is
+$\N{cost.cores2.stock}$\%, $\N{cost.cores6.stock}$\%, and $\N{cost.cores8.stock}$\% higher than
+that of \pol{fifo} on 2, 6, and 8 cores (on 4 cores it lies beyond the tested range). Since
+\pol{fifo} does not scan the queue, this is not the cost of ordering. We did not locate its
+source, but candidates are the larger thread structure and the hint bookkeeping on every spawn
+and wakeup.
 
-Sorting costs about 2--5\% more. On 2, 4 and 6 cores, \pol{hinted}'s knee is
-$\N{cost.cores2.hinted}$\%, $\N{cost.cores4.hinted}$\% and $\N{cost.cores6.hinted}$\% from
-\pol{fifo}'s, with intervals that do not overlap, and \pol{prio}'s is
-$\N{cost.cores2.prio}$\%, $\N{cost.cores4.prio}$\% and $\N{cost.cores6.prio}$\%. On 8 cores the
+Sorting costs about 2--5\% more. On 2, 4, and 6 cores, the knee of \pol{hinted} is
+$\N{cost.cores2.hinted}$\%, $\N{cost.cores4.hinted}$\%, and $\N{cost.cores6.hinted}$\% from that
+of \pol{fifo}, with intervals that do not overlap, and the knee of \pol{prio} is
+$\N{cost.cores2.prio}$\%, $\N{cost.cores4.prio}$\%, and $\N{cost.cores6.prio}$\%. On 8 cores the
 order reverses ($\N{cost.cores8.hinted}$\% for \pol{hinted}), and \pol{fifo} itself measured
 lower there than at the other core counts (\N{knee.cores8.fifo} against about
-\N{knee.cores2.fifo} thousand requests/s per core). The intervals capture noise within one run
-only: the 2- and 4-core runs shared one server--client pair and the 6- and 8-core runs used two
-others, and only on 2 cores did a second \pol{fifo} run check the spread between runs (it
-landed within one 10\,k step, \N{aa.cores2}\%). The options cost more: \pol{hinted+cap} is
-$\N{cost.cores2.hinted+cap}$\% and $\N{cost.cores4.hinted+cap}$\%, and \pol{hinted+promote}
-$\N{cost.cores2.hinted+promote}$\% and $\N{cost.cores4.hinted+promote}$\%, from \pol{fifo} on 2
+\N{knee.cores2.fifo} thousand requests/s per core). The intervals only capture noise within one
+run: the 2- and 4-core runs shared one server--client pair while the 6- and 8-core runs used two
+others, and only on 2 cores did a second \pol{fifo} run check the spread between runs (it landed
+within one 10\,k step, \N{aa.cores2}\%). The options cost more, with \pol{hinted+cap} at
+$\N{cost.cores2.hinted+cap}$\% and $\N{cost.cores4.hinted+cap}$\% and \pol{hinted+promote} at
+$\N{cost.cores2.hinted+promote}$\% and $\N{cost.cores4.hinted+promote}$\% from \pol{fifo} on 2
 and 4 cores.
 
-\paragraph{Per decision.} The cost of a decision grows with the number of ready threads it
+\paragraph{Cost per decision.} The cost of a decision grows with the number of ready threads it
 scans. In the \wl{Tiers} runs at \rhoeq{0.9}, a decision among two or more ready threads takes
-\N{cyc.fifo} cycles under \pol{fifo} (mostly the timestamp reads around it) and
-\N{cyc.hinted} under \pol{hinted}: about \N{cyc.extra} cycles, or \N{cyc.extra.ns}\,ns, more;
-the options take \N{cyc.hinted+cap} (\pol{+cap}) and \N{cyc.hinted+promote}
-(\pol{+promote}), because they also check each thread's waiting time. With a full 32-thread
-queue, as in the throughput test above, a microbenchmark of the same code measures
-\N{pb.fifo.lo}--\N{pb.fifo.hi} cycles for \pol{fifo}, \N{pb.hinted.lo}--\N{pb.hinted.hi} for
-\pol{hinted} and \N{pb.hinted+promote.lo}--\N{pb.hinted+promote.hi} for \pol{hinted+promote}
-(median per decision, warm cache). At about 4000 cycles per 1\us{} request at the knee, a few
-hundred extra cycles per decision is consistent with the 2--5\% measured above; for requests of
-tens of microseconds it is well under 1\%.
+\N{cyc.fifo} cycles under \pol{fifo} (mostly the timestamp reads around it) and \N{cyc.hinted}
+under \pol{hinted}, which is about \N{cyc.extra} cycles (\N{cyc.extra.ns}\,ns) more. The options
+take \N{cyc.hinted+cap} (\pol{+cap}) and \N{cyc.hinted+promote} (\pol{+promote}), because they
+also check the waiting time of each thread. With a full 32-thread queue, as in the throughput
+test above, a microbenchmark of the same code measures \N{pb.fifo.lo}--\N{pb.fifo.hi} cycles for
+\pol{fifo}, \N{pb.hinted.lo}--\N{pb.hinted.hi} for \pol{hinted}, and
+\N{pb.hinted+promote.lo}--\N{pb.hinted+promote.hi} for \pol{hinted+promote} (median per
+decision, warm cache). At about 4000 cycles per 1\us{} request at the knee, a few hundred extra
+cycles per decision is consistent with the 2--5\% measured above, while for requests of tens of
+microseconds it is well under 1\%.
 
 \section{Limitations}
 \label{sec:limits}
 
 \begin{itemize}
-\item \textbf{Synthetic, constant-time requests.} Handlers only spin; run times are fixed per
-type; UDP only; one machine type.
-\item \textbf{Priority is confounded with size.} In \wl{Tiers} the HIGH requests are also the
+\item \textbf{Synthetic, constant-time requests.} Handlers only spin, service times are fixed
+per type, and we only use UDP and one machine type.
+\item \textbf{Priority is confounded with size.} In \wl{Tiers}, the HIGH requests are also the
 short ones, so part of the gain there is shortest-first ordering in disguise (compare
 \wl{Bimodal}). Our claims about priority hold when the important requests are also the short
 ones.
-\item \textbf{Local ordering only.} Each kthread orders only its own 32-slot run queue;
-overflow, receive queues and stealing ignore hints. No preemption: every request here runs
-under Caladan's 100\us{} preemption quantum.
+\item \textbf{Local ordering only.} Each kthread orders only its own 32-slot run queue, while
+the overflow list, receive queues, and stealing ignore hints. No request here is long enough
+to be preempted (Caladan's quantum is 100\us).
 \item \textbf{Load excludes packet processing,} so the server saturates just below
 \rhoeq{1}.
 \item \textbf{Comparisons across pairs.} We used three server--client pairs whose handler
 times matched within 0.45\%. The repeats of each configuration ran on one pair, but comparisons
 across core counts (Figures~\ref{fig:cores} and~\ref{fig:cost}) cross pairs, and one repeat of
 \wl{Mislabeled} spans two pairs.
-\item \textbf{Not blind.} Some workload parameters, such as \wl{Conflict}'s deadlines, were
+\item \textbf{Not blind.} Some workload parameters, such as the deadlines in \wl{Conflict}, were
 chosen after exploratory runs.
 \end{itemize}
 
 \section{Related work}
 
-ZygOS~\cite{prekas2017zygos}, Shenango~\cite{ousterhout2019shenango} and
+ZygOS~\cite{prekas2017zygos}, Shenango~\cite{ousterhout2019shenango}, and
 Caladan~\cite{fried2020caladan} balance microsecond-scale work across cores with work stealing
-and fast core allocation; all run each core's requests first-come-first-served. Shinjuku~\cite{kaffes2019shinjuku}
-and Concord~\cite{iyer2023concord} attack head-of-line blocking from the other side, with
-fine-grained preemption that needs no hints but pays for interrupts. Perséphone~\cite{demoulin2021persephone}
-also relies on an application-supplied request classifier, and uses it to reserve cores for
-short requests; we instead order each core's queue by the hints and reserve nothing.
-ghOSt~\cite{humphries2021ghost} and Syrup~\cite{kaffes2021syrup} let applications or agents
-supply whole scheduling policies; our hints are a narrow, fixed interface to one built-in
-policy family. Aequitas~\cite{zhang2022aequitas} uses application-declared RPC priority
-classes with admission control to meet per-class SLOs in the network; we apply declared
-classes at the CPU scheduler, and our overload results suggest it needs a similar admission
-step.
+and fast core allocation, and all run each core's requests first-come-first-served.
+Shinjuku~\cite{kaffes2019shinjuku} and Concord~\cite{iyer2023concord} address head-of-line
+blocking differently, with fine-grained preemption that needs no hints but pays for interrupts.
+Perséphone~\cite{demoulin2021persephone} also relies on an application-supplied request
+classifier, but uses it to reserve cores for short requests, while we order each core's queue
+by the hints and reserve nothing. ghOSt~\cite{humphries2021ghost} and
+Syrup~\cite{kaffes2021syrup} let applications or agents supply whole scheduling policies, while
+our hints are a narrow, fixed interface to one built-in policy family.
+Aequitas~\cite{zhang2022aequitas} uses application-declared RPC priority classes with admission
+control to meet per-class SLOs in the network. We apply declared classes at the CPU scheduler
+instead, and our overload results suggest that it needs a similar admission step.
 
 \section{Conclusion}
 
-Telling a microsecond-scale scheduler what matters pays off where request types really differ:
-in our workloads, ordering by hints recovered \N{gain.deadlines}--\N{gain.duration}\% more usable
-load within the latency targets, the deferred requests paid within their own targets, and the
-price was a few percent of peak throughput for the shortest requests. It is not free of pitfalls: the benefit shrinks as cores
-are added, a fixed priority-first key orders conflicting hints wrongly, and in overload only
-admission control can protect important requests. Natural next steps are hint-aware overflow
-and stealing, keys that combine priority and deadline, and preemption for requests longer than
-the quantum.
+In Caladan, ordering by thread-level hints pays off where request types really differ. In our
+workloads, it recovered
+\N{gain.deadlines}--\N{gain.duration}\% more usable load within the latency targets, the
+deferred requests paid within their own targets, and the price was a few percent of peak
+throughput for the shortest requests. However, the benefit shrinks as cores are added, a fixed
+priority-first key orders conflicting hints wrongly, and in overload only admission control can
+protect important requests. Natural next steps are hint-aware overflow and stealing, keys that
+combine priority and deadline, and preemption for requests longer than the quantum.
 
-\paragraph{Artifacts.} The runtime changes, the experiment harness, the raw data and the script
+\paragraph{Artifacts.} The runtime changes, the experiment harness, the raw data, and the script
 that regenerates every figure and number in this paper from that data are in the accompanying
 archive (README at its root).
 
