@@ -1,4 +1,4 @@
-# Artifacts: Request Hints for Microsecond-Scale Scheduling in Caladan
+# Artifacts: Thread-Level Scheduling Hints in Caladan
 
 This archive contains the paper, the code it describes, the experiment harness, the raw data,
 and the script that regenerates every figure and every number in the paper from that data.
